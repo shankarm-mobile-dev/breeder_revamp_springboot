@@ -2,6 +2,7 @@ package com.suguna.breeder_revamp.service;
 
 import com.suguna.breeder_revamp.dto.*;
 import com.suguna.breeder_revamp.model.BranchUser;
+import com.suguna.breeder_revamp.model.SugMaiBreederVehicleGateinout;
 import com.suguna.breeder_revamp.model.TransferPlace;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -57,7 +58,7 @@ public interface TransferService {
 
     String saveManualGateOutDetails(VehicleGateInOutDto entry, List<MultipartFile> imageFile);
 
-    ArrayList<VehicleGateInOutDto> getManualGateInDetails(BranchRequest branchRequest);
+    ArrayList<SugMaiBreederVehicleGateinout> getManualGateInDetails(BranchRequest branchRequest);
 
     ArrayList<VehicleGateInOutDto> getManualGateOutDetails(BranchRequest branchRequest);
 
@@ -84,4 +85,6 @@ public interface TransferService {
     ArrayList<TransferPlace.OtherItemDetails> getOtherItemDetails(BranchRequest branchRequest);
 
     InventoryLocationResponseDto getInventoryLocation(BigDecimal fromBatchId, BigDecimal fromFarmId);
+
+    BranchUser.DailyEntryCompletedDetails getDailyShedEntryDetails(String branchId, String batchId, String flockNo, String shedNo);
 }

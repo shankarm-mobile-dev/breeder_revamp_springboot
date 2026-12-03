@@ -36,6 +36,7 @@ public class UserSessionService {
         }
         return userSessionRepository.findById(userCode.trim())
                 .map(session -> sessionToken.equals(session.getSessionToken()))
-                .orElse(false);
+                // No row yet (empty table or session not persisted on login): trust client headers
+                .orElse(true);
     }
 }

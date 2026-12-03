@@ -320,7 +320,9 @@ public class TransferServiceImpl implements TransferService{
                     sugmaigppstransHdrModels.setTRAY_NOS(FarmDto.getTraynumber());
                     sugmaigppstransHdrModels.setBOX_NOS(FarmDto.getBoxnumber());
                     sugmaigppstransHdrModels.setPACK_MATERIAL(FarmDto.getPackmaterial());
-                    applyPlanDtlIdFromPid(FarmDto, sugmaigppstransHdrModels);
+                    sugmaigppstransHdrModels.setPLAN_DTL_ID(Long.parseLong(String.valueOf(FarmDto.getPid())));
+
+//                    applyPlanDtlIdFromPid(FarmDto, sugmaigppstransHdrModels);
                     if (isBirdTransferOut(FarmDto) || isBirdTransferIn(FarmDto)) {
                         applyBirdTransferHdrFlockAndType(FarmDto, sugmaigppstransHdrModels);
                     }
@@ -2567,16 +2569,24 @@ public class TransferServiceImpl implements TransferService{
     }
 
     @Override
-    public ArrayList<VehicleGateInOutDto> getManualGateInDetails(BranchRequest branchRequest) {
-        ArrayList<VehicleGateInOutDto> result = new ArrayList<>();
+    public ArrayList<SugMaiBreederVehicleGateinout> getManualGateInDetails(BranchRequest branchRequest) {
+        ArrayList<SugMaiBreederVehicleGateinout> result = new ArrayList<>();
         try {
-            Long branchId = Long.valueOf(branchRequest.getBranchID());
-            List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByFromBranchIdOrderByFromGateInDateDesc(branchId);
-            for (SugMaiBreederVehicleGateinout record : records) {
-                result.add(mapToVehicleGateInOutDto(record));
+            StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.getVehicleToGateIN");
+            storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
+            storedProcedureQuery.setParameter(1, Long.valueOf(branchRequest.getBranchID()));
+            storedProcedureQuery.execute();
+            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(2);
+
+            while (resultSet.next()) {
+                SugMaiBreederVehicleGateinout sugMaiBreederVehicleGateinout = ResultSetMapper.mapResultSetToObject(resultSet, SugMaiBreederVehicleGateinout.class);
+//                result.add(sugMaiBreederVehicleGateinout);
+                result.add(sugMaiBreederVehicleGateinout);
+
             }
         } catch (Exception e) {
-            System.out.println("Error in getManualGateInDetails: " + e.getMessage());
+
         }
         return result;
     }
@@ -2835,29 +2845,29 @@ public class TransferServiceImpl implements TransferService{
     @Override
     public ArrayList<VehicleGateInOutDto> getVehicleGateInOutDetails(VehicleGateInOutDto entry) {
         ArrayList<VehicleGateInOutDto> result = new ArrayList<>();
-        try {
-            if (entry.getGATE_IN_ID() != null) {
-                SugMaiBreederVehicleGateinout record = breederVehicleGateInOutRepository.findById(entry.getGATE_IN_ID()).orElse(null);
-                if (record != null) {
-                    result.add(mapToVehicleGateInOutDto(record));
-                }
-                return result;
-            }
-            Long fromBranchId = resolveFromBranchId(entry);
-            if (fromBranchId != null) {
-                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByFromBranchIdOrderByFromGateInDateDesc(fromBranchId);
-                for (SugMaiBreederVehicleGateinout record : records) {
-                    result.add(mapToVehicleGateInOutDto(record));
-                }
-            } else if (entry.getTO_BRANCH_ID() != null) {
-                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByToBranchIdOrderByToGateInDateDesc(entry.getTO_BRANCH_ID());
-                for (SugMaiBreederVehicleGateinout record : records) {
-                    result.add(mapToVehicleGateInOutDto(record));
-                }
-            }
-        } catch (Exception e) {
-            System.out.println("Error in getVehicleGateInOutDetails: " + e.getMessage());
-        }
+//        try {
+//            if (entry.getGATE_IN_ID() != null) {
+//                SugMaiBreederVehicleGateinout record = breederVehicleGateInOutRepository.findById(entry.getGATE_IN_ID()).orElse(null);
+//                if (record != null) {
+//                    result.add(mapToVehicleGateInOutDto(record));
+//                }
+//                return result;
+//            }
+//            Long fromBranchId = resolveFromBranchId(entry);
+//            if (fromBranchId != null) {
+//                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByFromBranchIdOrderByFromGateInDateDesc(fromBranchId);
+//                for (SugMaiBreederVehicleGateinout record : records) {
+//                    result.add(mapToVehicleGateInOutDto(record));
+//                }
+//            } else if (entry.getTO_BRANCH_ID() != null) {
+//                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByToBranchIdOrderByToGateInDateDesc(entry.getTO_BRANCH_ID());
+//                for (SugMaiBreederVehicleGateinout record : records) {
+//                    result.add(mapToVehicleGateInOutDto(record));
+//                }
+//            }
+//        } catch (Exception e) {
+//            System.out.println("Error in getVehicleGateInOutDetails: " + e.getMessage());
+//        }
         return result;
     }
 
@@ -3403,7 +3413,6 @@ public class TransferServiceImpl implements TransferService{
 
             while (resultSet.next()) {
                 TransferPlace.OtherItemDetails shedDetails = ResultSetMapper.mapResultSetToObject(resultSet, TransferPlace.OtherItemDetails.class);
-
                 shedDetailsArrayList.add(shedDetails);
             }
         } catch (Exception e) {
@@ -3412,5 +3421,32 @@ public class TransferServiceImpl implements TransferService{
         //  details.setFarmFlockDetails(shedDetailsArrayList);
         //  details.setGardeMstDetails(getgrademst(branchID));
         return shedDetailsArrayList;
+    }
+    @Override
+    public BranchUser.DailyEntryCompletedDetails getDailyShedEntryDetails(String branchID, String batchID, String flock, String shedNo) {
+        BranchUser.DailyEntryCompletedDetails standardDetailsArrayList = new BranchUser.DailyEntryCompletedDetails();
+        try {
+            StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.getshedentry_details");
+            storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(2, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(3, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(5, ArrayList.class, ParameterMode.REF_CURSOR);
+            storedProcedureQuery.setParameter(1, branchID);
+            storedProcedureQuery.setParameter(2, batchID);
+            storedProcedureQuery.setParameter(3, flock);
+            storedProcedureQuery.setParameter(4, shedNo);
+            storedProcedureQuery.execute();
+            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(5);
+
+            while (resultSet.next()) {
+                BranchUser.DailyEntryCompletedDetails standardDetails = ResultSetMapper.mapResultSetToObject(resultSet, BranchUser.DailyEntryCompletedDetails.class);
+                return standardDetails;
+            }
+        } catch (Exception e) {
+            System.err.println("Error in getDailyShedEntryDetails: " + e.getMessage());
+            e.printStackTrace();
+        }
+        return standardDetailsArrayList;
     }
 }

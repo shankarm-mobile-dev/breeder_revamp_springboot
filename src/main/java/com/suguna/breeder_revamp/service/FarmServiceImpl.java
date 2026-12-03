@@ -629,7 +629,7 @@ public class FarmServiceImpl implements FarmService {
             List<Object[]> rows = entityManager.createNativeQuery(
                             "select a.txn_type, a.sex, a.grade, a.qty, " +
                                     "to_char(a.txn_date, 'dd-Mon-yyyy'), nvl(a.bird_type, 'NORMAL') " +
-                                    "  from sug_mai_gpps_consumptions a " +
+                                    "  from sug.sug_mai_gpps_consumptions a " +
                                     " where a.txn_type = 'FEED' " +
                                     "   and trunc(a.txn_date) = trunc(to_date(?1, 'DD-MON-YYYY', 'NLS_DATE_LANGUAGE=AMERICAN')) " +
                                     "   and a.shed_code = ?2 " +
@@ -1019,6 +1019,9 @@ public class FarmServiceImpl implements FarmService {
                         : "selected feed";
                 throw new IllegalArgumentException("On-hand stock is not available for " + label);
             }
+            if (detail.getItemId() == null || detail.getItemId() <= 0) {
+                detail.setItemId(itemId);
+            }
             requestedGramsByItem.merge(itemId, actualFeed, BigDecimal::add);
             labelByItem.putIfAbsent(itemId, feedStockLabel(detail, itemId));
         }
@@ -1035,11 +1038,22 @@ public class FarmServiceImpl implements FarmService {
     }
 
     private Long resolveFeedItemId(BranchRequest.SugFeedDetails detail, List<FeedStockItem> stockItems) {
+        if (stockItems == null || stockItems.isEmpty()) {
+            return null;
+        }
         if (detail.getItemId() != null && detail.getItemId() > 0) {
+            for (FeedStockItem item : stockItems) {
+                if (detail.getItemId().equals(item.inventoryItemId)) {
+                    return item.inventoryItemId;
+                }
+            }
             return detail.getItemId();
         }
         FeedStockItem matched = findBestFeedStockForGrade(detail.getGrade(), stockItems);
-        return matched == null ? null : matched.inventoryItemId;
+        if (matched != null) {
+            return matched.inventoryItemId;
+        }
+        return stockItems.get(0).inventoryItemId;
     }
 
     private BigDecimal parseTotalActualFeedGrams(String totalActualFeed) {
@@ -1084,6 +1098,14 @@ public class FarmServiceImpl implements FarmService {
             return 0;
         }
         String gradeUpper = normalizedGrade.toUpperCase(Locale.ENGLISH);
+        if (item.inventoryItemId != null) {
+            try {
+                if (Long.parseLong(normalizedGrade) == item.inventoryItemId) {
+                    return 100;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         if (equalsIgnoreCaseTrim(normalizedGrade, item.itemCategory)) {
             return 100;
         }
@@ -1095,10 +1117,14 @@ public class FarmServiceImpl implements FarmService {
         }
         if (item.inventoryDesc != null) {
             String desc = item.inventoryDesc.trim().toUpperCase(Locale.ENGLISH);
+            if (desc.equals(gradeUpper)) {
+                return 90;
+            }
             if (desc.contains("GRADE " + gradeUpper) || desc.contains("GRADE-" + gradeUpper)) {
                 return 85;
             }
         }
+
         if (item.itemCode != null) {
             String code = item.itemCode.trim().toUpperCase(Locale.ENGLISH);
             if (code.equals("G" + gradeUpper) || code.equals("GR" + gradeUpper) || code.equals("GRADE" + gradeUpper)) {

@@ -21,7 +21,7 @@ public interface ShedReadyHeaderRepositories  extends JpaRepository<ShedReadyHea
         @Query
         ShedReadyHeader findByFarmCodeAndFarmerStatusAndManagerStatusAndShedCode(String farmCode,String farmerStatus,String managerStatus, String shedCode);
 
-        @Query(value = "update Sug_Mai_Gpps_Shed_Ready_Header a set a.FARMER_ACKNOWLEDGE='YES' where a.SHED_CODE = :shed_no and a.FARM_CODE = :farm_code and a.FARMER_STATUS = 'YES'", nativeQuery = true)
+        @Query(value = "update sug.Sug_Mai_Gpps_Shed_Ready_Header a set a.FARMER_ACKNOWLEDGE='YES' where a.SHED_CODE = :shed_no and a.FARM_CODE = :farm_code and a.FARMER_STATUS = 'YES'", nativeQuery = true)
         @Modifying
         @Transactional
         int updateFarmerStatus( @Param("shed_no") String shed_no, @Param("farm_code") String farm_code);

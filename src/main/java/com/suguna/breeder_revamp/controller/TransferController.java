@@ -627,4 +627,49 @@ public class TransferController {
         InventoryLocationRequestDto request = new InventoryLocationRequestDto(fromBatchId, fromFarmId);
         return getFromInventoryLocation(request);
     }
+
+    @PostMapping("/getDailyShedEntryDetails")
+    public ResponseDto getDailyShedEntryDetailsPost(@RequestBody BranchRequest branchRequest) {
+        ResponseDto responseDto = new ResponseDto();
+        try {
+            String branchId = branchRequest != null ? branchRequest.getBranchID() : null;
+            String batchId = branchRequest != null ? branchRequest.getBatchID() : null;
+            String flockNo = branchRequest != null ? (branchRequest.getFlockNumber() != null ? branchRequest.getFlockNumber() : branchRequest.getFlockID()) : null;
+            String shedNo = branchRequest != null ? branchRequest.getShedNo() : null;
+            BranchUser.DailyEntryCompletedDetails result = transferService.getDailyShedEntryDetails(branchId, batchId, flockNo, shedNo);
+            responseDto.setMessage("Success");
+            responseDto.setStatusCode(200);
+            responseDto.setStatus("Success");
+            responseDto.setResult(result);
+        } catch (Exception ex) {
+            responseDto.setMessage("Error fetching daily shed entry details: " + ex.getMessage());
+            responseDto.setStatusCode(500);
+            responseDto.setStatus("Failed");
+            responseDto.setResult(null);
+        }
+        return responseDto;
+    }
+
+    @GetMapping("/getDailyShedEntryDetails")
+    public ResponseDto getDailyShedEntryDetails(
+            @RequestParam(value = "branchId", required = false) String branchId,
+            @RequestParam(value = "batchId", required = false) String batchId,
+            @RequestParam(value = "flockNo", required = false) String flockNo,
+            @RequestParam(value = "shedNo", required = false) String shedNo)
+    {
+        ResponseDto responseDto = new ResponseDto();
+        try {
+            BranchUser.DailyEntryCompletedDetails result = transferService.getDailyShedEntryDetails(branchId, batchId, flockNo, shedNo);
+            responseDto.setMessage("Success");
+            responseDto.setStatusCode(200);
+            responseDto.setStatus("Success");
+            responseDto.setResult(result);
+        } catch (Exception ex) {
+            responseDto.setMessage("Error fetching daily shed entry details: " + ex.getMessage());
+            responseDto.setStatusCode(500);
+            responseDto.setStatus("Failed");
+            responseDto.setResult(null);
+        }
+        return responseDto;
+    }
 }

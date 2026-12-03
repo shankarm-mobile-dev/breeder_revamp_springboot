@@ -466,6 +466,11 @@ public class TransferPlace {
         @Column(name = "TRANS_DTL_ID", type = String.class)
         @JsonProperty("TRANS_DTL_ID")
         String TRANS_DTL_ID;
+
+        @Column(name = "PACKING_TYPE", type = String.class)
+        @JsonProperty("PACKING_TYPE")
+        String PACKING_TYPE;
+
         @Column(name = "PLAN_DTL_ID", type = String.class)
         @JsonProperty("PLAN_DTL_ID")
         String PLAN_DTL_ID;
@@ -537,6 +542,10 @@ public class TransferPlace {
         @Column(name = "LOCATION", type = String.class)
         @JsonProperty("LOCATION")
         String LOCATION;
+
+        @Column(name = "PACKING_TYPE", type = String.class)
+        @JsonProperty("PACKING_TYPE")
+        String PACKING_TYPE;
     }
 
     @Getter
