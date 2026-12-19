@@ -52,8 +52,9 @@ public interface BreederVehicleGateInOutRepository extends JpaRepository<SugMaiB
                             SUG.SUG_MAI_GPPS_TRANS_DTL c
                       WHERE a.GATE_IN_ID = b.PLAN_DTL_ID
                         AND b.TXN_HEADER_ID = c.TXN_HEADER_ID
+                        
                         AND (
-                              (c.txn_type != 'BIRD' AND b.to_manager = 'Y')
+                              (c.txn_type != 'BIRD' AND b.to_manager is not null AND b.to_manager = 'Y')
                               OR (c.txn_type = 'BIRD' AND b.to_manager IS NULL)
                             )
                    )

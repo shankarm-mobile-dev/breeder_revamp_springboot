@@ -11,8 +11,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ReportServiceImpl implements ReportService{
@@ -350,5 +354,79 @@ public class ReportServiceImpl implements ReportService{
         }
         farmResultDto.setDailyentrymst(Result);
         return farmResultDto;
+    }
+
+    @Override
+    public List<Map<String, Object>> getbodywtreport(String branchid, String location, String age, String filter_by, String m_std, String f_std) throws SQLException {
+        List<Map<String, Object>> resultList = new ArrayList<>();
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getbodywtreport");
+        storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(2, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(3, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(5, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(6, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(7, ArrayList.class, ParameterMode.REF_CURSOR);
+
+        storedProcedureQuery.setParameter(1, branchid);
+        storedProcedureQuery.setParameter(2, location);
+        storedProcedureQuery.setParameter(3, age);
+        storedProcedureQuery.setParameter(4, filter_by);
+        storedProcedureQuery.setParameter(5, m_std);
+        storedProcedureQuery.setParameter(6, f_std);
+
+        storedProcedureQuery.execute();
+
+        ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(7);
+        if (resultSet != null) {
+            ResultSetMetaData metaData = resultSet.getMetaData();
+            int columnCount = metaData.getColumnCount();
+            while (resultSet.next()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                for (int i = 1; i <= columnCount; i++) {
+                    String columnName = metaData.getColumnLabel(i);
+                    row.put(columnName, resultSet.getObject(i));
+                }
+                resultList.add(row);
+            }
+        }
+        return resultList;
+    }
+
+    @Override
+    public List<Map<String, Object>> getbodywtreportdtls(String branchid, String location, String age, String filter_by, String filter, String birdType) throws SQLException {
+        List<Map<String, Object>> resultList = new ArrayList<>();
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getbodywtreportdtls");
+        storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(2, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(3, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(5, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(6, String.class, ParameterMode.IN);
+        storedProcedureQuery.registerStoredProcedureParameter(7, ArrayList.class, ParameterMode.REF_CURSOR);
+
+        storedProcedureQuery.setParameter(1, branchid);
+        storedProcedureQuery.setParameter(2, location);
+        storedProcedureQuery.setParameter(3, age);
+        storedProcedureQuery.setParameter(4, filter_by);
+        storedProcedureQuery.setParameter(5, filter);
+        storedProcedureQuery.setParameter(6, birdType);
+
+        storedProcedureQuery.execute();
+
+        ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(7);
+        if (resultSet != null) {
+            ResultSetMetaData metaData = resultSet.getMetaData();
+            int columnCount = metaData.getColumnCount();
+            while (resultSet.next()) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                for (int i = 1; i <= columnCount; i++) {
+                    String columnName = metaData.getColumnLabel(i);
+                    row.put(columnName, resultSet.getObject(i));
+                }
+                resultList.add(row);
+            }
+        }
+        return resultList;
     }
 }

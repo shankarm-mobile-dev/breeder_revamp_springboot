@@ -130,7 +130,63 @@ public class TransferController {
         }
     }
 
-    @PostMapping("/saveShedLineTransfer")
+    @PostMapping({"/saveBirdTransOut"})
+    public ResponseEntity<ResponseDto> saveBirdTransOut(@RequestBody ArrayList<SUGMAIGPPSTRANS_HDRDto> entry) {
+        ResponseDto responseDto = new ResponseDto();
+        try {
+            responseDto.setMessage("Success");
+            responseDto.setStatusCode(200);
+            responseDto.setStatus("Success");
+            responseDto.setResult(transferService.saveBirdTransOut(entry));
+            return ResponseEntity.ok(responseDto);
+        } catch (IllegalArgumentException ex) {
+            responseDto.setMessage(ex.getMessage());
+            responseDto.setStatusCode(400);
+            responseDto.setStatus("Failed");
+            responseDto.setResult("400");
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(responseDto);
+        } catch (Exception ex) {
+            String message = ex.getMessage();
+            if (message == null || message.isBlank()) {
+                message = "Bird transfer out save failed";
+            }
+            responseDto.setMessage(message);
+            responseDto.setStatusCode(500);
+            responseDto.setStatus("Failed");
+            responseDto.setResult("500");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(responseDto);
+        }
+    }
+
+    @PostMapping({"/saveBirdTransIn"})
+    public ResponseEntity<ResponseDto> saveBirdTransIn(@RequestBody ArrayList<SUGMAIGPPSTRANS_HDRDto> entry) {
+        ResponseDto responseDto = new ResponseDto();
+        try {
+            responseDto.setMessage("Success");
+            responseDto.setStatusCode(200);
+            responseDto.setStatus("Success");
+            responseDto.setResult(transferService.saveBirdTransIn(entry));
+            return ResponseEntity.ok(responseDto);
+        } catch (IllegalArgumentException ex) {
+            responseDto.setMessage(ex.getMessage());
+            responseDto.setStatusCode(400);
+            responseDto.setStatus("Failed");
+            responseDto.setResult("400");
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(responseDto);
+        } catch (Exception ex) {
+            String message = ex.getMessage();
+            if (message == null || message.isBlank()) {
+                message = "Bird transfer in save failed";
+            }
+            responseDto.setMessage(message);
+            responseDto.setStatusCode(500);
+            responseDto.setStatus("Failed");
+            responseDto.setResult("500");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(responseDto);
+        }
+    }
+
+    @PostMapping(value = "/saveShedLineTransfer", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseDto saveShedLineTransfer(@RequestBody ShedLineTransferRequest request) {
         ResponseDto responseDto = new ResponseDto();
         try {
@@ -672,4 +728,33 @@ public class TransferController {
         }
         return responseDto;
     }
+
+    @PostMapping("/getItemLocation")
+    public ResponseDto getItemLocationPost(@RequestBody BranchRequest branchRequest) {
+        ResponseDto responseDto = new ResponseDto();
+        try {
+            String branchId = branchRequest != null ? branchRequest.getBranchID() : null;
+            String flockNo = branchRequest != null ? (branchRequest.getFlockNumber() != null ? branchRequest.getFlockNumber() : branchRequest.getFlockID()) : null;
+            ItemLocationDto result = transferService.getItemLocation(flockNo, branchId);
+            if (result != null) {
+                responseDto.setMessage("Item location fetched successfully");
+                responseDto.setStatusCode(200);
+                responseDto.setStatus("Success");
+                responseDto.setResult(result);
+            } else {
+                responseDto.setMessage("No item location found for specified flock and branch ID");
+                responseDto.setStatusCode(404);
+                responseDto.setStatus("Failed");
+                responseDto.setResult(null);
+            }
+        } catch (Exception ex) {
+            responseDto.setMessage("Error fetching item location: " + ex.getMessage());
+            responseDto.setStatusCode(500);
+            responseDto.setStatus("Failed");
+            responseDto.setResult(null);
+        }
+        return responseDto;
+    }
+
+
 }

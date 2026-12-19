@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Service
@@ -946,6 +947,7 @@ public class FarmServiceImpl implements FarmService {
                 maiGppsConsumptions.setFLOCK_ID(gppsObservationBatchDTO.getFLOCK_NO());
                 maiGppsConsumptions.setSHED_CODE(branchRequest.getShedNo());
                 maiGppsConsumptions.setGRADE(sugFeedDetails.getGrade());
+                maiGppsConsumptions.setAGE(sugFeedDetails.getAge());
                 maiGppsConsumptions.setQTY(new BigDecimal(sugFeedDetails.getTotalActualFeed()));
                 maiGppsConsumptions.setBATCH_ID(Long.valueOf(branchRequest.getBatchID()));
                 maiGppsConsumptions.setSEX(sugFeedDetails.getBirdType());
@@ -1206,6 +1208,7 @@ public class FarmServiceImpl implements FarmService {
                 maiGppsConsumptions.setQTY(new BigDecimal(sugMortalityDetails.getTotalBirds()));
                 maiGppsConsumptions.setBATCH_ID(Long.valueOf(branchRequest.getBatchID()));
                 maiGppsConsumptions.setSEX(sugMortalityDetails.getBirdType());
+                maiGppsConsumptions.setAGE(sugMortalityDetails.getAge());
                 maiGppsConsumptions.setCREATION_DATE(new Date());
                 maiGppsConsumptions.setCREATED_BY(branchRequest.getUserCode());
                 maiGppsConsumptions.setLATITUDE(Float.parseFloat(branchRequest.getLatitude()));
@@ -1308,6 +1311,7 @@ public class FarmServiceImpl implements FarmService {
                     maiGppsConsumptions.setLATITUDE(Float.parseFloat(branchRequest.getLatitude()));
                     maiGppsConsumptions.setLONGITUDE(Float.parseFloat(branchRequest.getLongitude()));
                     maiGppsConsumptions.setTXN_TYPE("EGG COLLECTION");
+                    maiGppsConsumptions.setAGE(sugEggCollectionDetails.getAge());
                     maiGppsConsumptions.setLINE_NO(sugEggCollectionDetails.getLineNo());
                     maiGppsConsumptions.setSIDE_NO(sugEggCollectionDetails.getSideNo());
                     maiGppsConsumptions.setTXN_DATE(getTxnDateString(branchRequest.getEntryDate(),fromdateFormat1));
@@ -2940,6 +2944,24 @@ public class FarmServiceImpl implements FarmService {
 
                 String branch_code = get_branch_code(placementRequest.getBranchID());
                 assertPlacementLines(branch_code, placementRequest.getShedNo(), data);
+
+                if (placementRequest.getRefTable() != null && "trans".equalsIgnoreCase(placementRequest.getRefTable().trim())) {
+                    Long batchId = placementRequest.getBatchID() != null && !placementRequest.getBatchID().trim().isEmpty() ? Long.valueOf(placementRequest.getBatchID().trim()) : null;
+                    Long branchId = placementRequest.getBranchID() != null && !placementRequest.getBranchID().trim().isEmpty() ? Long.valueOf(placementRequest.getBranchID().trim()) : null;
+                    sugMaiGppsHousingLineRepositories.deleteExistingHousingLines(
+                            placementRequest.getFlockID(),
+                            batchId,
+                            branchId,
+                            placementRequest.getShedNo()
+                    );
+                    sugMaiGppsHousingShedRepositories.deleteExistingHousingSheds(
+                            placementRequest.getFlockID(),
+                            batchId,
+                            branchId,
+                            placementRequest.getShedNo()
+                    );
+                }
+
                 if (!placementRequest.getTotalFemaleQty().isEmpty()) {
                     SugMaiGppsHousingShed sugMaiGppsHousingShed = new SugMaiGppsHousingShed();
                     sugMaiGppsHousingShed.setFLOCK_ID(placementRequest.getFlockID());
@@ -4477,7 +4499,8 @@ public class FarmServiceImpl implements FarmService {
         }
         Date postDate = txnDate != null ? txnDate
                 : (dayClose.getTXN_DATE() != null ? dayClose.getTXN_DATE() : dayClose.getCREATION_DATE());
-        if (dayClose.getTRANS_ID() != 0 && dailyEntryAlreadyPosted(dayClose.getTRANS_ID(), postDate)) {
+        String flockId = flockIdForDailyEntry(batch, branchRequest);
+        if (dayClose.getTRANS_ID() != 0 && dailyEntryAlreadyPosted(dayClose.getTRANS_ID(), postDate, flockId)) {
             markDayClosePosted(dayClose.getTRANS_ID());
             return false;
         }
@@ -4512,15 +4535,15 @@ public class FarmServiceImpl implements FarmService {
         return branchRequest.getFlockID();
     }
 
-    private boolean dailyEntryAlreadyPosted(long dayCloseTransId, Date txnDate) {
+    private boolean dailyEntryAlreadyPosted(long dayCloseTransId, Date txnDate, String flockId) {
         if (txnDate == null) {
             return false;
         }
         try {
             Number count = (Number) entityManager.createNativeQuery(
                             "select count(1) from sug.sug_mai_breeder_daily_entry a " +
-                                    "where a.txn_id = ?1 and a.txn_type = 'HEADER' " +
-                                    "and trunc(a.txn_date) = trunc(?2)")
+                                    "where (a.txn_id = ?1 or trunc(a.txn_date) = trunc(?2)) " +
+                                    "and a.txn_type = 'HEADER'")
                     .setParameter(1, dayCloseTransId)
                     .setParameter(2, txnDate)
                     .getSingleResult();
@@ -4680,7 +4703,7 @@ public class FarmServiceImpl implements FarmService {
         }
 
         Date now = new Date();
-        if (dayCloseTransId == 0 || !dailyEntryAlreadyPosted(dayCloseTransId, txnDate)) {
+        if (dayCloseTransId == 0 || !dailyEntryAlreadyPosted(dayCloseTransId, txnDate, flockId)) {
             saveDailyEntry(buildHeaderDailyEntry(
                     branchRequest, batch, txnDate, dayCloseTransId, flockAge, now,
                     opMale, opFemale, mortMale, mortFemale, cullMale, cullFemale,
@@ -6361,16 +6384,125 @@ public class FarmServiceImpl implements FarmService {
         maiGppsConsumptions.setSTATUS("N");
         long flockAge = getFlockShedAge(gppsObservationBatchDTO.getFLOCK_NO(), branchRequest.getShedNo(), branchRequest);
         maiGppsConsumptions.setAGE(Long.valueOf(branchRequest.getAge()));
-            SugMaiGppsConsumptions savedDayClose = sugMaiGppsConsumptionsRepositories.save(maiGppsConsumptions);
+        SugMaiGppsConsumptions savedDayClose = sugMaiGppsConsumptionsRepositories.save(maiGppsConsumptions);
+
+        Calendar cal = Calendar.getInstance();
+        cal.setTime(txnDate);
+        if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY) {
+            SugMaiGppsConsumptions wbcConsumptions = new SugMaiGppsConsumptions();
+            wbcConsumptions.setFARM_CODE(maiGppsConsumptions.getFARM_CODE());
+            wbcConsumptions.setFLOCK_ID(maiGppsConsumptions.getFLOCK_ID());
+            wbcConsumptions.setSHED_CODE(maiGppsConsumptions.getSHED_CODE());
+            wbcConsumptions.setBATCH_ID(maiGppsConsumptions.getBATCH_ID());
+            wbcConsumptions.setLINE_NO(maiGppsConsumptions.getLINE_NO());
+            wbcConsumptions.setCREATION_DATE(new Date());
+            wbcConsumptions.setLATITUDE(maiGppsConsumptions.getLATITUDE());
+            wbcConsumptions.setLONGITUDE(maiGppsConsumptions.getLONGITUDE());
+            wbcConsumptions.setCREATED_BY(maiGppsConsumptions.getCREATED_BY());
+            wbcConsumptions.setBRANCH_ID(maiGppsConsumptions.getBRANCH_ID());
+            wbcConsumptions.setTXN_DATE(txnDate);
+            wbcConsumptions.setTXN_TYPE("WBC");
+            wbcConsumptions.setSTATUS("N");
+            wbcConsumptions.setAGE(maiGppsConsumptions.getAGE());
+            sugMaiGppsConsumptionsRepositories.save(wbcConsumptions);
+        }
         final Date txnDateToPost = txnDate;
         final long flockAgeToPost = flockAge;
-       /* CompletableFuture.runAsync(() -> {
+        final String farmCode = maiGppsConsumptions.getFARM_CODE();
+        final String flockId = maiGppsConsumptions.getFLOCK_ID();
+        final Long batchId = maiGppsConsumptions.getBATCH_ID();
+        final String dateStr = branchRequest.getEntryDate() != null && !branchRequest.getEntryDate().isBlank()
+                ? branchRequest.getEntryDate()
+                : new SimpleDateFormat("dd-MMM-yyyy").format(txnDate);
+
+        CompletableFuture.runAsync(() -> {
+            boolean dayCloseSuccess = false;
+            boolean adjustmentSuccess = false;
+
+            // 1. Post Day Close Daily Entry
             try {
-                postSavedDayCloseToDailyEntry(savedDayClose, branchRequest, gppsObservationBatchDTO, txnDateToPost, flockAgeToPost);
-            } catch (Exception e) {
-                e.printStackTrace();
+                StoredProcedureQuery spDayClose = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.post_day_close_daily_entry");
+                spDayClose.registerStoredProcedureParameter(1, String.class, ParameterMode.OUT);
+                spDayClose.registerStoredProcedureParameter(2, String.class, ParameterMode.OUT);
+                spDayClose.registerStoredProcedureParameter(3, String.class, ParameterMode.OUT);
+                spDayClose.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+                spDayClose.registerStoredProcedureParameter(5, String.class, ParameterMode.IN);
+                spDayClose.registerStoredProcedureParameter(6, Long.class, ParameterMode.IN);
+                spDayClose.registerStoredProcedureParameter(7, String.class, ParameterMode.IN);
+
+                spDayClose.setParameter(4, farmCode);
+                spDayClose.setParameter(5, flockId);
+                spDayClose.setParameter(6, batchId);
+                spDayClose.setParameter(7, dateStr);
+                spDayClose.execute();
+                dayCloseSuccess = true;
+                System.out.println("sug_mai_gpps_mob_pkg.post_day_close_daily_entry executed successfully");
+            } catch (Exception ex) {
+                System.err.println("Error calling post_day_close_daily_entry: " + ex.getMessage());
+                ex.printStackTrace();
             }
-        });*/
+
+            // 2. Post Adjustment Daily Entry (Only if post_day_close_daily_entry succeeded)
+            if (dayCloseSuccess) {
+                try {
+                    StoredProcedureQuery spAdjustment = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.post_adjustment_daily_entry");
+                    spAdjustment.registerStoredProcedureParameter(1, String.class, ParameterMode.OUT);
+                    spAdjustment.registerStoredProcedureParameter(2, String.class, ParameterMode.OUT);
+                    spAdjustment.registerStoredProcedureParameter(3, String.class, ParameterMode.OUT);
+                    spAdjustment.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+                    spAdjustment.registerStoredProcedureParameter(5, String.class, ParameterMode.IN);
+                    spAdjustment.registerStoredProcedureParameter(6, Long.class, ParameterMode.IN);
+                    spAdjustment.registerStoredProcedureParameter(7, String.class, ParameterMode.IN);
+
+                    spAdjustment.setParameter(4, farmCode);
+                    spAdjustment.setParameter(5, flockId);
+                    spAdjustment.setParameter(6, batchId);
+                    spAdjustment.setParameter(7, dateStr);
+                    spAdjustment.execute();
+                    adjustmentSuccess = true;
+                    System.out.println("sug_mai_gpps_mob_pkg.post_adjustment_daily_entry executed successfully");
+                } catch (Exception ex) {
+                    System.err.println("Error calling post_adjustment_daily_entry: " + ex.getMessage());
+                    ex.printStackTrace();
+                }
+            }
+
+            // 3. Post Culling Daily Entry (Only if post_adjustment_daily_entry succeeded)
+            if (adjustmentSuccess) {
+                try {
+                    StoredProcedureQuery spCulling = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.post_culling_daily_entry");
+                    spCulling.registerStoredProcedureParameter(1, String.class, ParameterMode.OUT);
+                    spCulling.registerStoredProcedureParameter(2, String.class, ParameterMode.OUT);
+                    spCulling.registerStoredProcedureParameter(3, String.class, ParameterMode.OUT);
+                    spCulling.registerStoredProcedureParameter(4, String.class, ParameterMode.IN);
+                    spCulling.registerStoredProcedureParameter(5, String.class, ParameterMode.IN);
+                    spCulling.registerStoredProcedureParameter(6, Long.class, ParameterMode.IN);
+                    spCulling.registerStoredProcedureParameter(7, String.class, ParameterMode.IN);
+
+                    spCulling.setParameter(4, farmCode);
+                    spCulling.setParameter(5, flockId);
+                    spCulling.setParameter(6, batchId);
+                    spCulling.setParameter(7, dateStr);
+                    spCulling.execute();
+                    System.out.println("sug_mai_gpps_mob_pkg.post_culling_daily_entry executed successfully");
+                } catch (Exception ex) {
+                    System.err.println("Error calling post_culling_daily_entry: " + ex.getMessage());
+                    ex.printStackTrace();
+                }
+            }
+
+            if (!dayCloseSuccess) {
+                try {
+                    postSavedDayCloseToDailyEntry(savedDayClose, branchRequest, gppsObservationBatchDTO, txnDateToPost, flockAgeToPost);
+                } catch (Exception e) {
+                    System.err.println("Error in fallback postSavedDayCloseToDailyEntry: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            } else {
+                markDayClosePosted(savedDayClose.getTRANS_ID());
+            }
+        });
+
         return "200";
     }
     public String get_pmlmortality_status(String date,String flockid,String shed) {

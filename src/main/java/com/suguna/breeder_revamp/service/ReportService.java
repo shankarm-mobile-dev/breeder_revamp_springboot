@@ -6,6 +6,8 @@ import com.suguna.breeder_revamp.dto.ReportResultDto;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 public interface ReportService {
     ReportResultDto COOLROOMSTOCKS(String branch_ID) throws SQLException;
@@ -33,4 +35,8 @@ public interface ReportService {
     public FarmResultDto DAILYENTRYLIVEBIRDDATA(String branch_ID) throws SQLException;
     public FarmResultDto DAILYENTRYTRANSFERINS(String branch_ID) throws SQLException;
     public  FarmResultDto DAILYENTRYTRANSFEROUTS(String branch_ID) throws SQLException;
+
+    List<Map<String, Object>> getbodywtreport(String branchid, String location, String age, String filter_by, String m_std, String f_std) throws SQLException;
+
+    List<Map<String, Object>> getbodywtreportdtls(String branchid, String location, String age, String filter_by, String filter, String birdType) throws SQLException;
 }

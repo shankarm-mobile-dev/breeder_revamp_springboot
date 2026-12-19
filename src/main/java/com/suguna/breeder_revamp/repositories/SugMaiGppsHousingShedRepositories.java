@@ -40,4 +40,16 @@ public interface SugMaiGppsHousingShedRepositories extends JpaRepository<SugMaiG
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     int updatePlacementEntry(@Param("lotNumber") String lotNumber, @Param("reportNum") String reportNum, @Param("branch_code") String branch_code);
+
+    @Query(value = "DELETE FROM SUG.SUG_MAI_GPPS_HOUSING_SHED " +
+                   "WHERE FLOCK_ID = :flockID " +
+                   "  AND BATCH_ID = :batchID " +
+                   "  AND BRANCH_ID = :branchID " +
+                   "  AND SHED_NO = :shedNo", nativeQuery = true)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    int deleteExistingHousingSheds(@Param("flockID") String flockID,
+                                   @Param("batchID") Long batchID,
+                                   @Param("branchID") Long branchID,
+                                   @Param("shedNo") String shedNo);
 }

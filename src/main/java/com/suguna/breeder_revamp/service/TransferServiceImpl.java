@@ -27,15 +27,8 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
+
 
 @Service
 public class TransferServiceImpl implements TransferService{
@@ -321,7 +314,7 @@ public class TransferServiceImpl implements TransferService{
                     sugmaigppstransHdrModels.setBOX_NOS(FarmDto.getBoxnumber());
                     sugmaigppstransHdrModels.setPACK_MATERIAL(FarmDto.getPackmaterial());
                     sugmaigppstransHdrModels.setPLAN_DTL_ID(Long.parseLong(String.valueOf(FarmDto.getPid())));
-
+                    sugmaigppstransHdrModels.setSOURCE_APP("NEW");
 //                    applyPlanDtlIdFromPid(FarmDto, sugmaigppstransHdrModels);
                     if (isBirdTransferOut(FarmDto) || isBirdTransferIn(FarmDto)) {
                         applyBirdTransferHdrFlockAndType(FarmDto, sugmaigppstransHdrModels);
@@ -330,16 +323,21 @@ public class TransferServiceImpl implements TransferService{
                         enrichTransferInHdrFromOut(FarmDto, sugmaigppstransHdrModels);
                         sugmaigppstransHdrModels.setPOST_TO_ERP("N");
                     }
-                    SugMaiGppsTransHdr sugmaigppstransHdrModels1=sugMaiGppsTransHdrRepository.save(sugmaigppstransHdrModels);
+                    assignTxnHeaderId(sugmaigppstransHdrModels, FarmDto);
+                    entityManager.persist(sugmaigppstransHdrModels);
+                    SugMaiGppsTransHdr sugmaigppstransHdrModels1 = sugmaigppstransHdrModels;
                     long txn_id=0;
                     txn_id=sugmaigppstransHdrModels1.getTXN_HEADER_ID();
+                    Set<Long> usedLineIds = new HashSet<>();
+                    int detailIndex = 0;
                     for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto FarmDto1 : FarmDto.getDetails()) {
                         String Dtl = "0";//getTransferoutDtl(FarmDto.DEVICEID, FarmDto.txn_header_id, FarmDto.txn_line_id, FarmDto.entry_creation_date);
                         if (Dtl.equals("0")) {
                             SugMaiGppsTransDtl sugMaiGppsTransDtlModels = new SugMaiGppsTransDtl();
                             sugMaiGppsTransDtlModels.setDEVICE_ID(new BigDecimal("123456"));
                             sugMaiGppsTransDtlModels.setTXN_HEADER_ID(txn_id);
-                            //sugMaiGppsTransDtlModels.setTXN_LINE_ID(new BigDecimal(FarmDto1.txn_line_id));
+                            assignTxnLineId(sugMaiGppsTransDtlModels, FarmDto1, FarmDto.getTransfer_type(), detailIndex, usedLineIds);
+                            detailIndex++;
                             sugMaiGppsTransDtlModels.setFROM_FARM_ID(FarmDto1.getFrom_farm_id());
                             sugMaiGppsTransDtlModels.setTO_FARM_ID(FarmDto1.getTo_farm_id());
                             BigDecimal fromFarmId =  FarmDto.getFrom_farm_id();
@@ -425,7 +423,7 @@ public class TransferServiceImpl implements TransferService{
                           /*  if(!FarmDto1.getLaydate().isEmpty()) {
                                 sugMaiGppsTransDtlModels.setLAY_DATE(getTxnDateString(FarmDto1.getLaydate(), fromdateFormat1));
                             }*/
-                            sugMaiGppsTransDtlRepository.save(sugMaiGppsTransDtlModels);
+                            saveTransDtlRecord(sugMaiGppsTransDtlModels);
 
                         } else {
 
@@ -445,7 +443,7 @@ public class TransferServiceImpl implements TransferService{
                                 + gateEx.getMessage());
                         gateEx.printStackTrace();
                     }
-                    if (isBirdTransferOut(FarmDto)) {
+                    if (!isTransferIn(FarmDto.getTransfer_type()) && isBirdTransferOut(FarmDto)) {
                         try {
                             postBirdTransferOutDailyEntry(sugmaigppstransHdrModels1, FarmDto);
                         } catch (Exception postEx) {
@@ -883,6 +881,11 @@ public class TransferServiceImpl implements TransferService{
             index++;
         }
 
+        if (skipGppsTransHdrOnShedLineSave(request)) {
+            System.out.println("saveShedLineTransfer: placement-only / transfer IN — stock moves only, skipping GPPS OUT hdr");
+            return "200";
+        }
+
         SugMaiGppsTransHdr header = new SugMaiGppsTransHdr();
         header.setDEVICE_ID(new BigDecimal("123456"));
         header.setEMPCODE(request.getUserCode());
@@ -897,6 +900,7 @@ public class TransferServiceImpl implements TransferService{
         header.setPOSTED_FLAG("N");
         header.setPOST_TO_ERP("N");
         header.setLOCATION_TYPE("SHED");
+        header.setSOURCE_APP("NEW");
         if (request.getLines() != null && !request.getLines().isEmpty()) {
             ShedLineTransferRequest.LineMove first = request.getLines().get(0);
             if (first.getFlockId() != null && !first.getFlockId().isBlank()) {
@@ -908,12 +912,14 @@ public class TransferServiceImpl implements TransferService{
             header.setTYPE(clipTransHdrTypeColumn(shedReason));
             header.setTRANS_REASON(shedReason.trim());
         }
+        header.setTXN_HEADER_ID(getNextTransHeaderSeq());
         header = sugMaiGppsTransHdrRepository.save(header);
 
         for (ShedLineTransferRequest.LineMove line : request.getLines()) {
             SugMaiGppsTransDtl detail = new SugMaiGppsTransDtl();
             detail.setDEVICE_ID(new BigDecimal("123456"));
             detail.setTXN_HEADER_ID(header.getTXN_HEADER_ID());
+            detail.setTXN_LINE_ID(getNextTransDtlSeq());
             detail.setFROM_FARM_ID(header.getFROM_FARM_ID());
             detail.setTO_FARM_ID(header.getTO_FARM_ID());
             detail.setFROM_INVENTORY_LOC_DESC(line.getFromShed());
@@ -943,10 +949,44 @@ public class TransferServiceImpl implements TransferService{
             if (request.getTransferReason() != null && !request.getTransferReason().isBlank()) {
                 detail.setTYPE(clipTransHdrTypeColumn(request.getTransferReason()));
             }
-            sugMaiGppsTransDtlRepository.save(detail);
+            saveTransDtlRecord(detail);
         }
         postShedLineBirdTransferOutDailyEntry(header, request);
         return "200";
+    }
+
+    /**
+     * Transfer IN merge calls this for shed/line placement only (no from-shed on lines).
+     * Bird transfer OUT shed moves always send fromShed — those still get GPPS OUT hdr + daily.
+     */
+    private boolean skipGppsTransHdrOnShedLineSave(ShedLineTransferRequest request) {
+        if (request.isForTransferIn()) {
+            return true;
+        }
+        if (request.getLines() == null || request.getLines().isEmpty()) {
+            return false;
+        }
+        boolean receivingPlacementOnly = request.getLines().stream()
+                .allMatch(TransferServiceImpl::isReceivingShedPlacementLine);
+        if (!receivingPlacementOnly) {
+            return false;
+        }
+        boolean hasToPlacement = request.getLines().stream()
+                .anyMatch(line -> line.getToShed() != null && !line.getToShed().isBlank());
+        return hasToPlacement;
+    }
+
+    private static boolean isReceivingShedPlacementLine(ShedLineTransferRequest.LineMove line) {
+        if (line == null) {
+            return false;
+        }
+        return isBlankLineLoc(line.getFromShed())
+                && isBlankLineLoc(line.getFromLine())
+                && isBlankLineLoc(line.getFromSide());
+    }
+
+    private static boolean isBlankLineLoc(String value) {
+        return value == null || value.isBlank();
     }
 
     private void postBirdTransferOutDailyEntry(SugMaiGppsTransHdr header, SUGMAIGPPSTRANS_HDRDto farmDto) {
@@ -1966,7 +2006,7 @@ public class TransferServiceImpl implements TransferService{
             while (resultSet.next()) {
                 TransferPlace transferPlace = ResultSetMapper.mapResultSetToObject(resultSet, TransferPlace.class);
                 if(transferPlace.getOpmDivision().equalsIgnoreCase("1")) {
-                    transferPlace.setShedInfoLineDetails(getShedDetailsReport(String.valueOf(transferPlace.getBranchId())));
+//                    transferPlace.setShedInfoLineDetails(getShedDetailsReport(String.valueOf(transferPlace.getBranchId())));
                     transferPlacesArrayList.add(transferPlace);
                 }
             }
@@ -2845,29 +2885,29 @@ public class TransferServiceImpl implements TransferService{
     @Override
     public ArrayList<VehicleGateInOutDto> getVehicleGateInOutDetails(VehicleGateInOutDto entry) {
         ArrayList<VehicleGateInOutDto> result = new ArrayList<>();
-//        try {
-//            if (entry.getGATE_IN_ID() != null) {
-//                SugMaiBreederVehicleGateinout record = breederVehicleGateInOutRepository.findById(entry.getGATE_IN_ID()).orElse(null);
-//                if (record != null) {
-//                    result.add(mapToVehicleGateInOutDto(record));
-//                }
-//                return result;
-//            }
-//            Long fromBranchId = resolveFromBranchId(entry);
-//            if (fromBranchId != null) {
-//                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByFromBranchIdOrderByFromGateInDateDesc(fromBranchId);
-//                for (SugMaiBreederVehicleGateinout record : records) {
-//                    result.add(mapToVehicleGateInOutDto(record));
-//                }
-//            } else if (entry.getTO_BRANCH_ID() != null) {
-//                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByToBranchIdOrderByToGateInDateDesc(entry.getTO_BRANCH_ID());
-//                for (SugMaiBreederVehicleGateinout record : records) {
-//                    result.add(mapToVehicleGateInOutDto(record));
-//                }
-//            }
-//        } catch (Exception e) {
-//            System.out.println("Error in getVehicleGateInOutDetails: " + e.getMessage());
-//        }
+        try {
+            if (entry.getGATE_IN_ID() != null) {
+                SugMaiBreederVehicleGateinout record = breederVehicleGateInOutRepository.findById(entry.getGATE_IN_ID()).orElse(null);
+                if (record != null) {
+                    result.add(mapToVehicleGateInOutDto(record));
+                }
+                return result;
+            }
+            Long fromBranchId = resolveFromBranchId(entry);
+            if (fromBranchId != null) {
+                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByFromBranchIdOrderByFromGateInDateDesc(fromBranchId);
+                for (SugMaiBreederVehicleGateinout record : records) {
+                    result.add(mapToVehicleGateInOutDto(record));
+                }
+            } else if (entry.getTO_BRANCH_ID() != null) {
+                List<SugMaiBreederVehicleGateinout> records = breederVehicleGateInOutRepository.findByToBranchIdOrderByToGateInDateDesc(entry.getTO_BRANCH_ID());
+                for (SugMaiBreederVehicleGateinout record : records) {
+                    result.add(mapToVehicleGateInOutDto(record));
+                }
+            }
+        } catch (Exception e) {
+            System.out.println("Error in getVehicleGateInOutDetails: " + e.getMessage());
+        }
         return result;
     }
 
@@ -2942,7 +2982,7 @@ public class TransferServiceImpl implements TransferService{
         if (farmDto.getTxn_header_id() != null && !farmDto.getTxn_header_id().isBlank()) {
             try {
                 long outHdrId = Long.parseLong(farmDto.getTxn_header_id().trim());
-                return sugMaiGppsTransHdrRepository.findById(outHdrId)
+                return sugMaiGppsTransHdrRepository.findById(new com.suguna.breeder_revamp.dto.SugMaiGppsTransHdrID(outHdrId, "OUT"))
                         .filter(h -> h.getTRANS_TYPE() != null
                                 && "OUT".equalsIgnoreCase(h.getTRANS_TYPE().trim()));
             } catch (NumberFormatException ignored) {
@@ -2990,7 +3030,10 @@ public class TransferServiceImpl implements TransferService{
     }
 
     private void copyMissingTransferInHdrFieldsFromOut(SugMaiGppsTransHdr inHdr, SugMaiGppsTransHdr outHdr) {
-        if (inHdr.getTRANS_REASON() == null || inHdr.getTRANS_REASON().isBlank()) {
+        if (outHdr.getTYPE() != null && !outHdr.getTYPE().isBlank()) {
+            inHdr.setTYPE(outHdr.getTYPE());
+        }
+        if (outHdr.getTRANS_REASON() != null && !outHdr.getTRANS_REASON().isBlank()) {
             inHdr.setTRANS_REASON(outHdr.getTRANS_REASON());
         }
         if (isUnsetHdrText(inHdr.getVEHICLE_TYPE())) {
@@ -3013,11 +3056,8 @@ public class TransferServiceImpl implements TransferService{
         if (inHdr.getPLAN_DTL_ID() == null && outHdr.getPLAN_DTL_ID() != null && outHdr.getPLAN_DTL_ID() > 0) {
             inHdr.setPLAN_DTL_ID(outHdr.getPLAN_DTL_ID());
         }
-        if (isUnresolvedFlock(inHdr.getFLOCK_NO()) && !isUnresolvedFlock(outHdr.getFLOCK_NO())) {
+        if ((isUnresolvedFlock(inHdr.getFLOCK_NO()) || inHdr.getFLOCK_NO() == null) && !isUnresolvedFlock(outHdr.getFLOCK_NO())) {
             inHdr.setFLOCK_NO(outHdr.getFLOCK_NO());
-        }
-        if (inHdr.getTYPE() == null || inHdr.getTYPE().isBlank()) {
-            inHdr.setTYPE(outHdr.getTYPE());
         }
     }
 
@@ -3043,8 +3083,8 @@ public class TransferServiceImpl implements TransferService{
             return false;
         }
         String transType = farmDto.getTransfer_type();
-        if (transType != null && !transType.isBlank()
-                && !"OUT".equalsIgnoreCase(transType.trim())) {
+        if (transType == null || transType.isBlank()
+                || !"OUT".equalsIgnoreCase(transType.trim())) {
             return false;
         }
         return hasBirdTransferDetail(farmDto);
@@ -3448,5 +3488,695 @@ public class TransferServiceImpl implements TransferService{
             e.printStackTrace();
         }
         return standardDetailsArrayList;
+    }
+
+    @Override
+    public ItemLocationDto getItemLocation(String flockNo, String branchId) {
+        ItemLocationDto itemLocationDto = null;
+        try {
+            StoredProcedureQuery storedProcedureQuery;
+            try {
+                storedProcedureQuery = entityManager.createStoredProcedureQuery("get_item_location");
+                storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+                storedProcedureQuery.registerStoredProcedureParameter(2, Object.class, ParameterMode.IN);
+                storedProcedureQuery.registerStoredProcedureParameter(3, ArrayList.class, ParameterMode.REF_CURSOR);
+                storedProcedureQuery.setParameter(1, flockNo);
+                storedProcedureQuery.setParameter(2, branchId != null && !branchId.isEmpty() ? new BigDecimal(branchId) : null);
+                storedProcedureQuery.execute();
+            } catch (Exception ex) {
+                storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.get_item_location");
+                storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+                storedProcedureQuery.registerStoredProcedureParameter(2, Object.class, ParameterMode.IN);
+                storedProcedureQuery.registerStoredProcedureParameter(3, ArrayList.class, ParameterMode.REF_CURSOR);
+                storedProcedureQuery.setParameter(1, flockNo);
+                storedProcedureQuery.setParameter(2, branchId != null && !branchId.isEmpty() ? new BigDecimal(branchId) : null);
+                storedProcedureQuery.execute();
+            }
+
+            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(3);
+
+            if (resultSet != null && resultSet.next()) {
+                itemLocationDto = ResultSetMapper.mapResultSetToObject(resultSet, ItemLocationDto.class);
+                if (itemLocationDto != null) {
+                    if (itemLocationDto.getInventoryLocationId() == null) {
+                        Object locIdObj = resultSet.getObject("inventory_location_id");
+                        if (locIdObj != null) {
+                            itemLocationDto.setInventoryLocationId(new BigDecimal(locIdObj.toString()));
+                        }
+                    }
+                    if (itemLocationDto.getSegment1() == null) {
+                        itemLocationDto.setSegment1(resultSet.getString("segment1"));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error in getItemLocation: " + e.getMessage());
+            e.printStackTrace();
+        }
+        return itemLocationDto;
+    }
+
+    private void prepareBirdTransferPayload(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry, String transferType) {
+        if (entry == null || entry.isEmpty()) {
+            return;
+        }
+        for (SUGMAIGPPSTRANS_HDRDto farmDto : entry) {
+            if (farmDto == null) {
+                continue;
+            }
+            if (farmDto.transfer_type == null || farmDto.transfer_type.isBlank()) {
+                farmDto.transfer_type = transferType;
+            }
+            if (farmDto.to_farm_id == null && farmDto.to_branch_id != null) {
+                farmDto.to_farm_id = farmDto.to_branch_id;
+            }
+
+            String headerFlock = farmDto.flockNo;
+            if ((headerFlock == null || headerFlock.isBlank()) && farmDto.getDetails() != null) {
+                for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto dtl : farmDto.getDetails()) {
+                    if (dtl != null && dtl.resolvedFlockNo() != null) {
+                        headerFlock = dtl.resolvedFlockNo();
+                        break;
+                    }
+                }
+            }
+            if (headerFlock != null && !headerFlock.isBlank()) {
+                farmDto.flockNo = headerFlock;
+            }
+
+            String reason = farmDto.transReason != null && !farmDto.transReason.isBlank() ? farmDto.transReason : farmDto.transfer_rsn;
+            if ((reason == null || reason.isBlank()) && farmDto.getDetails() != null) {
+                for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto dtl : farmDto.getDetails()) {
+                    if (dtl != null && dtl.transReason != null && !dtl.transReason.isBlank()) {
+                        reason = dtl.transReason;
+                        break;
+                    }
+                }
+            }
+            if (reason != null && !reason.isBlank()) {
+                farmDto.transReason = reason;
+                farmDto.transfer_rsn = reason;
+            }
+
+            if (farmDto.getDetails() != null) {
+                for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto dtl : farmDto.getDetails()) {
+                    if (dtl == null) {
+                        continue;
+                    }
+                    if (dtl.txn_type == null || dtl.txn_type.isBlank()) {
+                        dtl.txn_type = "BIRD";
+                    }
+                    if (dtl.from_farm_id == null) {
+                        dtl.from_farm_id = farmDto.from_farm_id;
+                    }
+                    if (dtl.to_farm_id == null) {
+                        dtl.to_farm_id = farmDto.to_farm_id;
+                    }
+                    if (dtl.flockNo == null || dtl.flockNo.isBlank()) {
+                        dtl.flockNo = headerFlock;
+                    }
+                    if (dtl.transReason == null || dtl.transReason.isBlank()) {
+                        dtl.transReason = reason;
+                    }
+                    if (dtl.transfer_type == null || dtl.transfer_type.isBlank()) {
+                        dtl.transfer_type = transferType;
+                    }
+                    if (dtl.location_TYPE == null || dtl.location_TYPE.isBlank()) {
+                        dtl.location_TYPE = farmDto.location_TYPE;
+                    }
+                    if (dtl.TXN_TIME == null || dtl.TXN_TIME.isBlank()) {
+                        dtl.TXN_TIME = farmDto.txn_time;
+                    }
+                    if (dtl.postedflg == null || dtl.postedflg.isBlank()) {
+                        dtl.postedflg = farmDto.postedflg;
+                    }
+                    if (dtl.post_to_ERP == null || dtl.post_to_ERP.isBlank()) {
+                        dtl.post_to_ERP = farmDto.post_to_ERP;
+                    }
+                    if (dtl.DEVICEID == null || dtl.DEVICEID.isBlank()) {
+                        dtl.DEVICEID = farmDto.DEVICEID;
+                    }
+                }
+            }
+        }
+    }
+
+    private long getNextTransHeaderSeq() {
+        Object singleResult = entityManager
+                .createNativeQuery("SELECT SUG_MAI_GPPS_TRANS_HDR_S.NEXTVAL FROM DUAL")
+                .getSingleResult();
+        return ((Number) singleResult).longValue();
+    }
+
+    private void assignTxnHeaderId(SugMaiGppsTransHdr header, SUGMAIGPPSTRANS_HDRDto farmDto) {
+        String transType = farmDto != null ? farmDto.getTransfer_type() : null;
+        if (transType != null && "IN".equalsIgnoreCase(transType.trim())) {
+            if (farmDto.getTxn_header_id() != null && !farmDto.getTxn_header_id().isBlank()) {
+                try {
+                    long headerIdFromPayload = Long.parseLong(farmDto.getTxn_header_id().trim());
+                    header.setTXN_HEADER_ID(headerIdFromPayload);
+                    return;
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        header.setTXN_HEADER_ID(getNextTransHeaderSeq());
+    }
+
+    private long getNextTransDtlSeq() {
+        Object singleResult = entityManager
+                .createNativeQuery("SELECT SUG_MAI_GPPS_TRANS_DTL_S.NEXTVAL FROM DUAL")
+                .getSingleResult();
+        return ((Number) singleResult).longValue();
+    }
+
+    private Optional<SugMaiGppsTransDtl> findSourceTransferOutDtl(long txnHeaderId, SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto detailDto, int detailIndex, Set<Long> usedLineIds) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<SugMaiGppsTransDtl> rows = entityManager.createQuery(
+                            "select d from SugMaiGppsTransDtl d where d.TXN_HEADER_ID = :hdrId "
+                                    + "order by d.TXN_LINE_ID asc",
+                            SugMaiGppsTransDtl.class)
+                    .setParameter("hdrId", txnHeaderId)
+                    .getResultList();
+            if (rows.isEmpty()) {
+                return Optional.empty();
+            }
+
+            // 1. Try payload line id if specified
+            if (detailDto != null && detailDto.getTxn_line_id() != null && !detailDto.getTxn_line_id().isBlank()) {
+                try {
+                    long targetLineId = Long.parseLong(detailDto.getTxn_line_id().trim());
+                    for (SugMaiGppsTransDtl d : rows) {
+                        if (d.getTXN_LINE_ID() == targetLineId && (usedLineIds == null || !usedLineIds.contains(d.getTXN_LINE_ID()))) {
+                            return Optional.of(d);
+                        }
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+
+            String targetBirdType = detailDto != null && detailDto.getBird_type() != null ? detailDto.getBird_type().trim() : null;
+            BigDecimal targetQty = detailDto != null ? (detailDto.getQty() != null ? detailDto.getQty() : detailDto.getReceiving_qty()) : null;
+
+            // 2. Best match: BIRD_TYPE + QTY + Line/Side
+            if (targetBirdType != null && targetQty != null) {
+                for (SugMaiGppsTransDtl d : rows) {
+                    if (usedLineIds != null && usedLineIds.contains(d.getTXN_LINE_ID())) {
+                        continue;
+                    }
+                    if (targetBirdType.equalsIgnoreCase(d.getBIRD_TYPE())
+                            && d.getQTY() != null && d.getQTY().compareTo(targetQty) == 0) {
+                        boolean lineMatch = (detailDto.getFromLine() == null || detailDto.getFromLine().isBlank() || Objects.equals(detailDto.getFromLine().trim(), d.getFROM_LINE_NAME()));
+                        boolean sideMatch = (detailDto.getFromSide() == null || detailDto.getFromSide().isBlank() || Objects.equals(detailDto.getFromSide().trim(), d.getFROM_SIDE_NAME()));
+                        if (lineMatch && sideMatch) {
+                            return Optional.of(d);
+                        }
+                    }
+                }
+
+                // 3. Match: BIRD_TYPE + QTY
+                for (SugMaiGppsTransDtl d : rows) {
+                    if (usedLineIds != null && usedLineIds.contains(d.getTXN_LINE_ID())) {
+                        continue;
+                    }
+                    if (targetBirdType.equalsIgnoreCase(d.getBIRD_TYPE())
+                            && d.getQTY() != null && d.getQTY().compareTo(targetQty) == 0) {
+                        return Optional.of(d);
+                    }
+                }
+            }
+
+            // 4. Match: BIRD_TYPE alone
+            if (targetBirdType != null) {
+                for (SugMaiGppsTransDtl d : rows) {
+                    if (usedLineIds != null && usedLineIds.contains(d.getTXN_LINE_ID())) {
+                        continue;
+                    }
+                    if (targetBirdType.equalsIgnoreCase(d.getBIRD_TYPE())) {
+                        return Optional.of(d);
+                    }
+                }
+            }
+
+            // 5. Index-based match
+            if (detailIndex >= 0 && detailIndex < rows.size()) {
+                SugMaiGppsTransDtl candidate = rows.get(detailIndex);
+                if (usedLineIds == null || !usedLineIds.contains(candidate.getTXN_LINE_ID())) {
+                    return Optional.of(candidate);
+                }
+            }
+
+            // 6. Fallback: find any unused row
+            for (SugMaiGppsTransDtl d : rows) {
+                if (usedLineIds == null || !usedLineIds.contains(d.getTXN_LINE_ID())) {
+                    return Optional.of(d);
+                }
+            }
+
+            return Optional.empty();
+        } catch (Exception e) {
+            System.err.println("findSourceTransferOutDtl: " + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private void enrichTransferInDtlFromOut(SugMaiGppsTransDtl inDtl, SugMaiGppsTransDtl outDtl) {
+        if (inDtl == null || outDtl == null) {
+            return;
+        }
+        if (inDtl.getTXN_LINE_ID() == 0 && outDtl.getTXN_LINE_ID() > 0) {
+            inDtl.setTXN_LINE_ID(outDtl.getTXN_LINE_ID());
+        }
+        if (outDtl.getTYPE() != null && !outDtl.getTYPE().isBlank()) {
+            inDtl.setTYPE(outDtl.getTYPE());
+        }
+        if ((inDtl.getFLOCK_NO() == null || inDtl.getFLOCK_NO().isBlank() || isUnresolvedFlock(inDtl.getFLOCK_NO()))
+                && outDtl.getFLOCK_NO() != null && !outDtl.getFLOCK_NO().isBlank()) {
+            inDtl.setFLOCK_NO(outDtl.getFLOCK_NO());
+        }
+        if ((inDtl.getFROM_LINE_NAME() == null || inDtl.getFROM_LINE_NAME().isBlank()) && outDtl.getFROM_LINE_NAME() != null) {
+            inDtl.setFROM_LINE_NAME(outDtl.getFROM_LINE_NAME());
+        }
+        if ((inDtl.getTO_LINE_NAME() == null || inDtl.getTO_LINE_NAME().isBlank()) && outDtl.getTO_LINE_NAME() != null) {
+            inDtl.setTO_LINE_NAME(outDtl.getTO_LINE_NAME());
+        }
+        if ((inDtl.getFROM_SIDE_NAME() == null || inDtl.getFROM_SIDE_NAME().isBlank()) && outDtl.getFROM_SIDE_NAME() != null) {
+            inDtl.setFROM_SIDE_NAME(outDtl.getFROM_SIDE_NAME());
+        }
+        if ((inDtl.getTO_SIDE_NAME() == null || inDtl.getTO_SIDE_NAME().isBlank()) && outDtl.getTO_SIDE_NAME() != null) {
+            inDtl.setTO_SIDE_NAME(outDtl.getTO_SIDE_NAME());
+        }
+        if ((inDtl.getBREEDNAME() == null || inDtl.getBREEDNAME().isBlank()) && outDtl.getBREEDNAME() != null) {
+            inDtl.setBREEDNAME(outDtl.getBREEDNAME());
+        }
+        if ((inDtl.getAGE() == null || inDtl.getAGE().signum() == 0) && outDtl.getAGE() != null) {
+            inDtl.setAGE(outDtl.getAGE());
+        }
+        if (inDtl.getFROM_BATCH_ID() == null && outDtl.getFROM_BATCH_ID() != null) {
+            inDtl.setFROM_BATCH_ID(outDtl.getFROM_BATCH_ID());
+        }
+    }
+
+    private void assignTxnLineId(SugMaiGppsTransDtl dtl, SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto detailDto, String transferType, int detailIndex, Set<Long> usedLineIds) {
+        if ("IN".equalsIgnoreCase(transferType)) {
+            Optional<SugMaiGppsTransDtl> sourceOutOpt = findSourceTransferOutDtl(dtl.getTXN_HEADER_ID(), detailDto, detailIndex, usedLineIds);
+            if (sourceOutOpt.isPresent()) {
+                SugMaiGppsTransDtl outDtl = sourceOutOpt.get();
+                enrichTransferInDtlFromOut(dtl, outDtl);
+                if (dtl.getTXN_LINE_ID() > 0) {
+                    if (usedLineIds != null) {
+                        usedLineIds.add(dtl.getTXN_LINE_ID());
+                    }
+                    return;
+                }
+            }
+        }
+        dtl.setTXN_LINE_ID(getNextTransDtlSeq());
+    }
+
+    private void saveTransDtlRecord(SugMaiGppsTransDtl dtl) {
+        entityManager.createNativeQuery("""
+            INSERT INTO SUG.SUG_MAI_GPPS_TRANS_DTL (
+                DEVICE_ID, TXN_HEADER_ID, TXN_LINE_ID, FROM_FARM_ID, TO_FARM_ID,
+                FROM_INVENTORY_LOCATION_ID, FROM_INVENTORY_LOC_DESC, FROM_BATCH_ID,
+                TO_INVENTORY_LOCATION_ID, TO_BATCH_ID, TXN_TYPE, BIRD_TYPE,
+                ITEM_ID, ITEM_DESC, UOM, STOCK_QTY, QTY, DAYS, RECEIVING_QTY,
+                DIFF_QTY, ENTRY_CREATION_DATE, CREATED_DATE, POSTED_FLAG, AGE,
+                ERROR_MSG, POST_TO_ERP, LOTNUMBER, LAY_DATE, LOCATION_TYPE,
+                TXN_TIME, BREEDNAME, TYPE, FLOCK_NO, FROM_LINE_NAME, TO_LINE_NAME,
+                FROM_SIDE_NAME, TO_SIDE_NAME
+            ) VALUES (
+                :deviceId, :txnHeaderId, :txnLineId, :fromFarmId, :toFarmId,
+                :fromInvLocId, :fromInvLocDesc, :fromBatchId,
+                :toInvLocId, :toBatchId, :txnType, :birdType,
+                :itemId, :itemDesc, :uom, :stockQty, :qty, :days, :receivingQty,
+                :diffQty, :entryCreationDate, :createdDate, :postedFlag, :age,
+                :errorMsg, :postToErp, :lotNumber, :layDate, :locationType,
+                :txnTime, :breedName, :type, :flockNo, :fromLine, :toLine,
+                :fromSide, :toSide
+            )
+            """)
+                .setParameter("deviceId", dtl.getDEVICE_ID())
+                .setParameter("txnHeaderId", dtl.getTXN_HEADER_ID())
+                .setParameter("txnLineId", dtl.getTXN_LINE_ID())
+                .setParameter("fromFarmId", dtl.getFROM_FARM_ID())
+                .setParameter("toFarmId", dtl.getTO_FARM_ID())
+                .setParameter("fromInvLocId", dtl.getFROM_INVENTORY_LOCATION_ID())
+                .setParameter("fromInvLocDesc", dtl.getFROM_INVENTORY_LOC_DESC())
+                .setParameter("fromBatchId", dtl.getFROM_BATCH_ID())
+                .setParameter("toInvLocId", dtl.getTO_INVENTORY_LOCATION_ID())
+                .setParameter("toBatchId", dtl.getTO_BATCH_ID())
+                .setParameter("txnType", dtl.getTXN_TYPE())
+                .setParameter("birdType", dtl.getBIRD_TYPE())
+                .setParameter("itemId", dtl.getITEM_ID())
+                .setParameter("itemDesc", dtl.getITEM_DESC())
+                .setParameter("uom", dtl.getUOM())
+                .setParameter("stockQty", dtl.getSTOCK_QTY())
+                .setParameter("qty", dtl.getQTY())
+                .setParameter("days", dtl.getDAYS())
+                .setParameter("receivingQty", dtl.getRECEIVING_QTY())
+                .setParameter("diffQty", dtl.getDIFF_QTY())
+                .setParameter("entryCreationDate", dtl.getENTRY_CREATION_DATE() != null ? dtl.getENTRY_CREATION_DATE() : new Date())
+                .setParameter("createdDate", dtl.getCREATED_DATE() != null ? dtl.getCREATED_DATE() : new Date())
+                .setParameter("postedFlag", dtl.getPOSTED_FLAG())
+                .setParameter("age", dtl.getAGE())
+                .setParameter("errorMsg", dtl.getERROR_MSG())
+                .setParameter("postToErp", dtl.getPOST_TO_ERP())
+                .setParameter("lotNumber", dtl.getLOTNUMBER())
+                .setParameter("layDate", dtl.getLAY_DATE())
+                .setParameter("locationType", dtl.getLOCATION_TYPE())
+                .setParameter("txnTime", dtl.getTXN_TIME())
+                .setParameter("breedName", dtl.getBREEDNAME())
+                .setParameter("type", dtl.getTYPE())
+                .setParameter("flockNo", dtl.getFLOCK_NO())
+                .setParameter("fromLine", dtl.getFROM_LINE_NAME())
+                .setParameter("toLine", dtl.getTO_LINE_NAME())
+                .setParameter("fromSide", dtl.getFROM_SIDE_NAME())
+                .setParameter("toSide", dtl.getTO_SIDE_NAME())
+                .executeUpdate();
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public String saveBirdTransOut(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry) {
+        String fromdateFormat1 = "dd-MM-yyyy";
+        try {
+            if (entry == null || entry.isEmpty()) {
+                throw new IllegalArgumentException("Bird transfer out payload is empty");
+            }
+            prepareBirdTransferPayload(entry, "OUT");
+            for (SUGMAIGPPSTRANS_HDRDto FarmDto : entry) {
+                if (FarmDto.getDetails() == null || FarmDto.getDetails().isEmpty()) {
+                    throw new IllegalArgumentException("Transfer details are required");
+                }
+                SugMaiGppsTransHdr sugmaigppstransHdrModels = new SugMaiGppsTransHdr();
+                sugmaigppstransHdrModels.setDEVICE_ID( new BigDecimal("123456"));
+//                if (sugmaigppstransHdrModels.getDEVICE_ID() == null) {
+//                    sugmaigppstransHdrModels.setDEVICE_ID(new BigDecimal("123456"));
+//                }
+                sugmaigppstransHdrModels.setEMPCODE(FarmDto.getEmpcode());
+                sugmaigppstransHdrModels.setFROM_FARM_ID(FarmDto.getFrom_farm_id());
+                sugmaigppstransHdrModels.setFROM_FARM_NAME(FarmDto.getFrom_farm_name());
+                sugmaigppstransHdrModels.setTO_FARM_ID(FarmDto.getTo_farm_id() != null ? FarmDto.getTo_farm_id() : FarmDto.getTo_branch_id());
+                sugmaigppstransHdrModels.setTRANS_TYPE("OUT");
+                sugmaigppstransHdrModels.setTXN_DATE(getTxnDateString(FarmDto.getTxn_date(), fromdateFormat1));
+                sugmaigppstransHdrModels.setVEHICLE_NO(FarmDto.getVehicle_no());
+                sugmaigppstransHdrModels.setOUT_PASS_NO(FarmDto.getOut_pass_no());
+                sugmaigppstransHdrModels.setRECEIVER_NAME(FarmDto.getReceiver_name());
+                sugmaigppstransHdrModels.setTRANS_REASON(resolveHeaderTransferType(FarmDto));
+                sugmaigppstransHdrModels.setENTRY_CREATION_DATE(new Date());
+                sugmaigppstransHdrModels.setCREATED_DATE(new Date());
+                sugmaigppstransHdrModels.setPOSTED_FLAG(FarmDto.getPostedflg());
+                sugmaigppstransHdrModels.setPOST_TO_ERP(FarmDto.getPost_to_ERP());
+                sugmaigppstransHdrModels.setLOCATION_TYPE(FarmDto.getLocation_TYPE());
+                sugmaigppstransHdrModels.setTXN_TIME(FarmDto.getTxn_time());
+                sugmaigppstransHdrModels.setVEHICLE_TYPE(FarmDto.getVehicletype());
+                sugmaigppstransHdrModels.setTRANS_MODE(FarmDto.getTransportmode());
+                sugmaigppstransHdrModels.setTRAY_NOS(FarmDto.getTraynumber());
+                sugmaigppstransHdrModels.setBOX_NOS(FarmDto.getBoxnumber());
+                sugmaigppstransHdrModels.setPACK_MATERIAL(FarmDto.getPackmaterial());
+                sugmaigppstransHdrModels.setSOURCE_APP("NEW");
+                if (FarmDto.getPid() != null && !FarmDto.getPid().isBlank()) {
+                    try {
+                        sugmaigppstransHdrModels.setPLAN_DTL_ID(Long.parseLong(String.valueOf(FarmDto.getPid())));
+                    } catch (Exception ignored) {}
+                }
+
+                applyBirdTransferHdrFlockAndType(FarmDto, sugmaigppstransHdrModels);
+                assignTxnHeaderId(sugmaigppstransHdrModels, FarmDto);
+
+                entityManager.persist(sugmaigppstransHdrModels);
+                SugMaiGppsTransHdr sugmaigppstransHdrModels1 = sugmaigppstransHdrModels;
+                long txn_id = sugmaigppstransHdrModels1.getTXN_HEADER_ID();
+                Set<Long> usedLineIds = new HashSet<>();
+                int detailIndex = 0;
+
+                for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto FarmDto1 : FarmDto.getDetails()) {
+                    SugMaiGppsTransDtl sugMaiGppsTransDtlModels = new SugMaiGppsTransDtl();
+                    sugMaiGppsTransDtlModels.setDEVICE_ID(new BigDecimal("123456"));
+                    sugMaiGppsTransDtlModels.setTXN_HEADER_ID(txn_id);
+                    assignTxnLineId(sugMaiGppsTransDtlModels, FarmDto1, "OUT", detailIndex, usedLineIds);
+                    detailIndex++;
+                    sugMaiGppsTransDtlModels.setFROM_FARM_ID(FarmDto1.getFrom_farm_id() != null ? FarmDto1.getFrom_farm_id() : FarmDto.getFrom_farm_id());
+                    sugMaiGppsTransDtlModels.setTO_FARM_ID(FarmDto1.getTo_farm_id() != null ? FarmDto1.getTo_farm_id() : FarmDto.getTo_farm_id());
+
+                    BigDecimal fromFarmId = FarmDto.getFrom_farm_id();
+                    Object[] fromLocation = getFromInventoryLocation(FarmDto1.getFrom_batch_id(), fromFarmId);
+
+                    if (FarmDto1.getFrom_inventory_location_id() != null && FarmDto1.getFrom_inventory_location_id().signum() > 0) {
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(FarmDto1.getFrom_inventory_location_id());
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(FarmDto1.getFrom_inventory_loc_desc());
+                    } else if (fromLocation != null) {
+                        if (fromLocation[0] instanceof Number) {
+                            sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(BigDecimal.valueOf(((Number) fromLocation[0]).longValue()));
+                        }
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(fromLocation[1] == null ? null : String.valueOf(fromLocation[1]));
+                    } else {
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(FarmDto1.getFrom_inventory_location_id());
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(FarmDto1.getFrom_inventory_loc_desc());
+                    }
+
+                    sugMaiGppsTransDtlModels.setFROM_BATCH_ID(normalizeBatchId(FarmDto1.getFrom_batch_id()));
+                    sugMaiGppsTransDtlModels.setTO_BATCH_ID(normalizeBatchId(FarmDto1.getTo_batch_id()));
+                    sugMaiGppsTransDtlModels.setTXN_TYPE("BIRD");
+
+                    String birdType = FarmDto1.getBird_type() == null ? "F" : FarmDto1.getBird_type().trim();
+                    sugMaiGppsTransDtlModels.setBIRD_TYPE(birdType.isEmpty() ? "F" : birdType.substring(0, 1).toUpperCase(Locale.ENGLISH));
+                    sugMaiGppsTransDtlModels.setITEM_DESC(FarmDto1.getItem_desc() != null && !FarmDto1.getItem_desc().isBlank() ? FarmDto1.getItem_desc() : "NA");
+                    sugMaiGppsTransDtlModels.setFLOCK_NO(detailFlockNo(FarmDto1) != null ? detailFlockNo(FarmDto1) : sugmaigppstransHdrModels.getFLOCK_NO());
+                    sugMaiGppsTransDtlModels.setTYPE(clipTransHdrTypeColumn(detailTransReason(FarmDto1) != null ? detailTransReason(FarmDto1) : sugmaigppstransHdrModels.getTRANS_REASON()));
+
+                    sugMaiGppsTransDtlModels.setITEM_ID(FarmDto1.getItem_id());
+                    String locType = FarmDto1.getLocation_TYPE() != null ? FarmDto1.getLocation_TYPE() : FarmDto.getLocation_TYPE();
+                    if ("HATCHERY".equalsIgnoreCase(String.valueOf(locType).trim())) {
+                        sugMaiGppsTransDtlModels.setTO_INVENTORY_LOCATION_ID(Long.valueOf(get_locator_inv_id(String.valueOf(sugMaiGppsTransDtlModels.getTO_FARM_ID()))));
+                    } else if (FarmDto1.getTo_inventory_location_id() != null && FarmDto1.getTo_inventory_location_id() > 0) {
+                        sugMaiGppsTransDtlModels.setTO_INVENTORY_LOCATION_ID(FarmDto1.getTo_inventory_location_id());
+                    }
+
+                    sugMaiGppsTransDtlModels.setUOM(FarmDto1.getUom());
+                    sugMaiGppsTransDtlModels.setSTOCK_QTY(FarmDto1.getStock_qty());
+                    sugMaiGppsTransDtlModels.setQTY(FarmDto1.getQty());
+                    sugMaiGppsTransDtlModels.setDAYS(FarmDto1.getDays());
+                    sugMaiGppsTransDtlModels.setRECEIVING_QTY(FarmDto1.getReceiving_qty());
+                    sugMaiGppsTransDtlModels.setDIFF_QTY(FarmDto1.getDiff_qty());
+                    sugMaiGppsTransDtlModels.setENTRY_CREATION_DATE(new Date());
+                    sugMaiGppsTransDtlModels.setCREATED_DATE(new Date());
+                    sugMaiGppsTransDtlModels.setPOSTED_FLAG(FarmDto1.getPostedflg() != null ? FarmDto1.getPostedflg() : FarmDto.getPostedflg());
+                    sugMaiGppsTransDtlModels.setAGE(FarmDto1.getAge());
+                    sugMaiGppsTransDtlModels.setPOST_TO_ERP(FarmDto1.getPost_to_ERP() != null ? FarmDto1.getPost_to_ERP() : FarmDto.getPost_to_ERP());
+
+                    String lot = FarmDto1.getLotnumber();
+                    sugMaiGppsTransDtlModels.setLOTNUMBER(lot == null || lot.isBlank() ? null : lot.trim());
+                    if (FarmDto1.getLaydate() != null && !Objects.equals(FarmDto1.getLaydate(), "NA") && !FarmDto1.getLaydate().isBlank()) {
+                        sugMaiGppsTransDtlModels.setLAY_DATE(getTxnDateString(FarmDto1.getLaydate(), fromdateFormat1));
+                    }
+                    if (!"HATCHERY".equalsIgnoreCase(String.valueOf(locType).trim())) {
+                        sugMaiGppsTransDtlModels.setLOCATION_TYPE(locType);
+                    }
+                    sugMaiGppsTransDtlModels.setTXN_TIME(FarmDto1.getTXN_TIME() != null ? FarmDto1.getTXN_TIME() : FarmDto.getTxn_time());
+                    String breed = FarmDto1.getBreedname();
+                    sugMaiGppsTransDtlModels.setBREEDNAME(breed == null || breed.isBlank() ? null : breed.trim());
+                    sugMaiGppsTransDtlModels.setFROM_LINE_NAME(FarmDto1.getFromLine());
+                    sugMaiGppsTransDtlModels.setTO_LINE_NAME(FarmDto1.getToLine());
+                    sugMaiGppsTransDtlModels.setFROM_SIDE_NAME(FarmDto1.getFromSide());
+                    sugMaiGppsTransDtlModels.setTO_SIDE_NAME(FarmDto1.getToSide());
+
+                    saveTransDtlRecord(sugMaiGppsTransDtlModels);
+                }
+                entityManager.flush();
+
+                try {
+                    self.runVehicleGateSideEffectsAfterTransSave(FarmDto, false);
+                } catch (Exception gateEx) {
+                    System.err.println("Gate side-effect failed for saveBirdTransOut: " + gateEx.getMessage());
+                    gateEx.printStackTrace();
+                }
+
+                try {
+                    postBirdTransferOutDailyEntry(sugmaigppstransHdrModels1, FarmDto);
+                } catch (Exception postEx) {
+                    System.err.println("TRANSFER_ALL failed for saveBirdTransOut: " + postEx.getMessage());
+                    postEx.printStackTrace();
+                }
+                markTransPlanHdrInactiveAfterBirdTransOut(FarmDto, sugmaigppstransHdrModels1);
+                applyEggLoadDateAfterTransferOut(FarmDto);
+            }
+        } catch (Exception e) {
+            String msg = rootCauseMessage(e);
+            System.out.println("Error in saveBirdTransOut: " + msg);
+            e.printStackTrace();
+            throw new IllegalStateException("Bird transfer out save failed: " + msg, e);
+        }
+        return "200";
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional//(rollbackFor = Exception.class)
+    public String saveBirdTransIn(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry) {
+        String fromdateFormat1 = "dd-MM-yyyy";
+        try {
+            if (entry == null || entry.isEmpty()) {
+                throw new IllegalArgumentException("Bird transfer in payload is empty");
+            }
+            prepareBirdTransferPayload(entry, "IN");
+            for (SUGMAIGPPSTRANS_HDRDto FarmDto : entry) {
+                if (FarmDto.getDetails() == null || FarmDto.getDetails().isEmpty()) {
+                    throw new IllegalArgumentException("Transfer details are required");
+                }
+                SugMaiGppsTransHdr sugmaigppstransHdrModels = new SugMaiGppsTransHdr();
+                sugmaigppstransHdrModels.setDEVICE_ID( new BigDecimal("123456"));
+//                if (sugmaigppstransHdrModels.getDEVICE_ID() == null) {
+//                    sugmaigppstransHdrModels.setDEVICE_ID(new BigDecimal("123456"));
+//                }
+                sugmaigppstransHdrModels.setEMPCODE(FarmDto.getEmpcode());
+                sugmaigppstransHdrModels.setFROM_FARM_ID(FarmDto.getFrom_farm_id());
+                sugmaigppstransHdrModels.setFROM_FARM_NAME(FarmDto.getFrom_farm_name());
+                sugmaigppstransHdrModels.setTO_FARM_ID(FarmDto.getTo_farm_id() != null ? FarmDto.getTo_farm_id() : FarmDto.getTo_branch_id());
+                sugmaigppstransHdrModels.setTRANS_TYPE("IN");
+                sugmaigppstransHdrModels.setTXN_DATE(getTxnDateString(FarmDto.getTxn_date(), fromdateFormat1));
+                sugmaigppstransHdrModels.setVEHICLE_NO(FarmDto.getVehicle_no());
+                sugmaigppstransHdrModels.setOUT_PASS_NO(FarmDto.getOut_pass_no());
+                sugmaigppstransHdrModels.setRECEIVER_NAME(FarmDto.getReceiver_name());
+                sugmaigppstransHdrModels.setTRANS_REASON(resolveHeaderTransferType(FarmDto));
+                sugmaigppstransHdrModels.setENTRY_CREATION_DATE(new Date());
+                sugmaigppstransHdrModels.setCREATED_DATE(new Date());
+                sugmaigppstransHdrModels.setPOSTED_FLAG(FarmDto.getPostedflg());
+                sugmaigppstransHdrModels.setPOST_TO_ERP("N");
+                sugmaigppstransHdrModels.setLOCATION_TYPE(FarmDto.getLocation_TYPE());
+                sugmaigppstransHdrModels.setTXN_TIME(FarmDto.getTxn_time());
+                sugmaigppstransHdrModels.setVEHICLE_TYPE(FarmDto.getVehicletype());
+                sugmaigppstransHdrModels.setTRANS_MODE(FarmDto.getTransportmode());
+                sugmaigppstransHdrModels.setTRAY_NOS(FarmDto.getTraynumber());
+                sugmaigppstransHdrModels.setBOX_NOS(FarmDto.getBoxnumber());
+                sugmaigppstransHdrModels.setPACK_MATERIAL(FarmDto.getPackmaterial());
+                sugmaigppstransHdrModels.setSOURCE_APP("NEW");
+                if (FarmDto.getPid() != null && !FarmDto.getPid().isBlank()) {
+                    try {
+                        sugmaigppstransHdrModels.setPLAN_DTL_ID(Long.parseLong(String.valueOf(FarmDto.getPid())));
+                    } catch (Exception ignored) {}
+                }
+
+                applyBirdTransferHdrFlockAndType(FarmDto, sugmaigppstransHdrModels);
+                enrichTransferInHdrFromOut(FarmDto, sugmaigppstransHdrModels);
+                sugmaigppstransHdrModels.setPOST_TO_ERP("N");
+                assignTxnHeaderId(sugmaigppstransHdrModels, FarmDto);
+
+                //entityManager.persist(sugmaigppstransHdrModels);
+                SugMaiGppsTransHdr sugmaigppstransHdrModels1 = sugMaiGppsTransHdrRepository.save(sugmaigppstransHdrModels);
+                long txn_id = sugmaigppstransHdrModels1.getTXN_HEADER_ID();
+                Set<Long> usedLineIds = new HashSet<>();
+                int detailIndex = 0;
+
+                for (SUGMAIGPPSTRANS_HDRDto.SugMaiGppsTrans_DtlDto FarmDto1 : FarmDto.getDetails()) {
+                    SugMaiGppsTransDtl sugMaiGppsTransDtlModels = new SugMaiGppsTransDtl();
+                    sugMaiGppsTransDtlModels.setDEVICE_ID(new BigDecimal("123456"));
+                    sugMaiGppsTransDtlModels.setTXN_HEADER_ID(txn_id);
+                    assignTxnLineId(sugMaiGppsTransDtlModels, FarmDto1, "IN", detailIndex, usedLineIds);
+                    detailIndex++;
+                    sugMaiGppsTransDtlModels.setFROM_FARM_ID(FarmDto1.getFrom_farm_id() != null ? FarmDto1.getFrom_farm_id() : FarmDto.getFrom_farm_id());
+                    sugMaiGppsTransDtlModels.setTO_FARM_ID(FarmDto1.getTo_farm_id() != null ? FarmDto1.getTo_farm_id() : FarmDto.getTo_farm_id());
+
+                    BigDecimal fromFarmId = FarmDto.getFrom_farm_id();
+                    Object[] fromLocation = getFromInventoryLocation(FarmDto1.getFrom_batch_id(), fromFarmId);
+
+                    if (FarmDto1.getFrom_inventory_location_id() != null && FarmDto1.getFrom_inventory_location_id().signum() > 0) {
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(FarmDto1.getFrom_inventory_location_id());
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(FarmDto1.getFrom_inventory_loc_desc());
+                    } else if (fromLocation != null) {
+                        if (fromLocation[0] instanceof Number) {
+                            sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(BigDecimal.valueOf(((Number) fromLocation[0]).longValue()));
+                        }
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(fromLocation[1] == null ? null : String.valueOf(fromLocation[1]));
+                    } else {
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOCATION_ID(FarmDto1.getFrom_inventory_location_id());
+                        sugMaiGppsTransDtlModels.setFROM_INVENTORY_LOC_DESC(FarmDto1.getFrom_inventory_loc_desc());
+                    }
+
+                    sugMaiGppsTransDtlModels.setFROM_BATCH_ID(normalizeBatchId(FarmDto1.getFrom_batch_id()));
+                    sugMaiGppsTransDtlModels.setTO_BATCH_ID(normalizeBatchId(FarmDto1.getTo_batch_id()));
+                    sugMaiGppsTransDtlModels.setTXN_TYPE("BIRD");
+
+                    String birdType = FarmDto1.getBird_type() == null ? "F" : FarmDto1.getBird_type().trim();
+                    sugMaiGppsTransDtlModels.setBIRD_TYPE(birdType.isEmpty() ? "F" : birdType.substring(0, 1).toUpperCase(Locale.ENGLISH));
+                    sugMaiGppsTransDtlModels.setITEM_DESC(FarmDto1.getItem_desc() != null && !FarmDto1.getItem_desc().isBlank() ? FarmDto1.getItem_desc() : "NA");
+                    
+                    if (detailFlockNo(FarmDto1) != null && !isUnresolvedFlock(detailFlockNo(FarmDto1))) {
+                        sugMaiGppsTransDtlModels.setFLOCK_NO(detailFlockNo(FarmDto1));
+                    } else if (sugMaiGppsTransDtlModels.getFLOCK_NO() == null || isUnresolvedFlock(sugMaiGppsTransDtlModels.getFLOCK_NO())) {
+                        sugMaiGppsTransDtlModels.setFLOCK_NO(sugmaigppstransHdrModels.getFLOCK_NO());
+                    }
+
+                    if (sugMaiGppsTransDtlModels.getTYPE() == null || sugMaiGppsTransDtlModels.getTYPE().isBlank()) {
+                        sugMaiGppsTransDtlModels.setTYPE(clipTransHdrTypeColumn(sugmaigppstransHdrModels.getTYPE() != null && !sugmaigppstransHdrModels.getTYPE().isBlank() ? sugmaigppstransHdrModels.getTYPE() : (detailTransReason(FarmDto1) != null ? detailTransReason(FarmDto1) : sugmaigppstransHdrModels.getTRANS_REASON())));
+                    }
+
+                    sugMaiGppsTransDtlModels.setITEM_ID(FarmDto1.getItem_id());
+                    String locType = FarmDto1.getLocation_TYPE() != null ? FarmDto1.getLocation_TYPE() : FarmDto.getLocation_TYPE();
+                    if ("HATCHERY".equalsIgnoreCase(String.valueOf(locType).trim())) {
+                        sugMaiGppsTransDtlModels.setTO_INVENTORY_LOCATION_ID(Long.valueOf(get_locator_inv_id(String.valueOf(sugMaiGppsTransDtlModels.getTO_FARM_ID()))));
+                    } else if (FarmDto1.getTo_inventory_location_id() != null && FarmDto1.getTo_inventory_location_id() > 0) {
+                        sugMaiGppsTransDtlModels.setTO_INVENTORY_LOCATION_ID(FarmDto1.getTo_inventory_location_id());
+                    }
+
+                    sugMaiGppsTransDtlModels.setUOM(FarmDto1.getUom());
+                    sugMaiGppsTransDtlModels.setSTOCK_QTY(FarmDto1.getStock_qty());
+                    sugMaiGppsTransDtlModels.setQTY(FarmDto1.getQty());
+                    sugMaiGppsTransDtlModels.setDAYS(FarmDto1.getDays());
+                    sugMaiGppsTransDtlModels.setRECEIVING_QTY(FarmDto1.getReceiving_qty());
+                    sugMaiGppsTransDtlModels.setDIFF_QTY(FarmDto1.getDiff_qty());
+                    sugMaiGppsTransDtlModels.setENTRY_CREATION_DATE(new Date());
+                    sugMaiGppsTransDtlModels.setCREATED_DATE(new Date());
+                    sugMaiGppsTransDtlModels.setPOSTED_FLAG(FarmDto1.getPostedflg() != null ? FarmDto1.getPostedflg() : FarmDto.getPostedflg());
+                    if (sugMaiGppsTransDtlModels.getAGE() == null || sugMaiGppsTransDtlModels.getAGE().signum() == 0) {
+                        sugMaiGppsTransDtlModels.setAGE(FarmDto1.getAge());
+                    }
+                    sugMaiGppsTransDtlModels.setPOST_TO_ERP(FarmDto1.getPost_to_ERP() != null ? FarmDto1.getPost_to_ERP() : FarmDto.getPost_to_ERP());
+
+                    String lot = FarmDto1.getLotnumber();
+                    sugMaiGppsTransDtlModels.setLOTNUMBER(lot == null || lot.isBlank() ? null : lot.trim());
+                    if (FarmDto1.getLaydate() != null && !Objects.equals(FarmDto1.getLaydate(), "NA") && !FarmDto1.getLaydate().isBlank()) {
+                        sugMaiGppsTransDtlModels.setLAY_DATE(getTxnDateString(FarmDto1.getLaydate(), fromdateFormat1));
+                    }
+                    if (!"HATCHERY".equalsIgnoreCase(String.valueOf(locType).trim())) {
+                        sugMaiGppsTransDtlModels.setLOCATION_TYPE(locType);
+                    }
+                    sugMaiGppsTransDtlModels.setTXN_TIME(FarmDto1.getTXN_TIME() != null ? FarmDto1.getTXN_TIME() : FarmDto.getTxn_time());
+                    String breed = FarmDto1.getBreedname();
+                    if (breed != null && !breed.isBlank()) {
+                        sugMaiGppsTransDtlModels.setBREEDNAME(breed.trim());
+                    }
+                    if (FarmDto1.getFromLine() != null && !FarmDto1.getFromLine().isBlank()) {
+                        sugMaiGppsTransDtlModels.setFROM_LINE_NAME(FarmDto1.getFromLine());
+                    }
+                    if (FarmDto1.getToLine() != null && !FarmDto1.getToLine().isBlank()) {
+                        sugMaiGppsTransDtlModels.setTO_LINE_NAME(FarmDto1.getToLine());
+                    }
+                    if (FarmDto1.getFromSide() != null && !FarmDto1.getFromSide().isBlank()) {
+                        sugMaiGppsTransDtlModels.setFROM_SIDE_NAME(FarmDto1.getFromSide());
+                    }
+                    if (FarmDto1.getToSide() != null && !FarmDto1.getToSide().isBlank()) {
+                        sugMaiGppsTransDtlModels.setTO_SIDE_NAME(FarmDto1.getToSide());
+                    }
+//                     sugMaiGppsTransDtlRepository.save(sugMaiGppsTransDtlModels);
+                    saveTransDtlRecord(sugMaiGppsTransDtlModels);
+                }
+                //entityManager.flush();
+
+//                try {
+//                    self.runVehicleGateSideEffectsAfterTransSave(FarmDto, true);
+//                } catch (Exception gateEx) {
+//                    System.err.println("Gate side-effect failed for saveBirdTransIn: " + gateEx.getMessage());
+//                    gateEx.printStackTrace();
+//                }
+                //applyEggLoadDateAfterTransferOut(FarmDto);
+                updateVehicleGateInOutInStatusForTransIn(FarmDto);
+            }
+        } catch (Exception e) {
+            String msg = rootCauseMessage(e);
+            System.out.println("Error in saveBirdTransIn: " + msg);
+            e.printStackTrace();
+            throw new IllegalStateException("Bird transfer in save failed: " + msg, e);
+        }
+        return "200";
     }
 }

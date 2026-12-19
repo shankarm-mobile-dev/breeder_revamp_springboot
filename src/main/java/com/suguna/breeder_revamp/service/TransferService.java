@@ -24,6 +24,10 @@ public interface TransferService {
 
     String saveTransOut(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry);
 
+    String saveBirdTransOut(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry);
+
+    String saveBirdTransIn(ArrayList<SUGMAIGPPSTRANS_HDRDto> entry);
+
     /** PHP UpdateLoadDate — marks plan line transferred and sets vehicle loading times when complete. */
     String updateEggLoadDate(EggLoadDateRequest request);
 
@@ -87,4 +91,6 @@ public interface TransferService {
     InventoryLocationResponseDto getInventoryLocation(BigDecimal fromBatchId, BigDecimal fromFarmId);
 
     BranchUser.DailyEntryCompletedDetails getDailyShedEntryDetails(String branchId, String batchId, String flockNo, String shedNo);
+
+    ItemLocationDto getItemLocation(String flockNo, String branchId);
 }

@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 @Tag(name = "Report APIs", description = "All reporting related endpoints")
 @RestController
@@ -104,5 +106,27 @@ public class ReportControllers {
     @GetMapping("/getDailyEntryTransferOUT/{branch_ID}")
     public FarmResultDto DAILYENTRYTRANSFEROUTS(@PathVariable String branch_ID) throws Exception {
         return reportService.DAILYENTRYTRANSFEROUTS(branch_ID);
+    }
+
+    @GetMapping("/getbodywtreport/{branchid}/{location}/{age}/{filter_by}/{m_std}/{f_std}")
+    public List<Map<String, Object>> getbodywtreport(
+            @PathVariable String branchid,
+            @PathVariable String location,
+            @PathVariable String age,
+            @PathVariable String filter_by,
+            @PathVariable String m_std,
+            @PathVariable String f_std) throws Exception {
+        return reportService.getbodywtreport(branchid, location, age, filter_by, m_std, f_std);
+    }
+
+    @GetMapping("/getbodywtreportdtls/{branchid}/{location}/{age}/{filter_by}/{filter}/{birdType}")
+    public List<Map<String, Object>> getbodywtreportdtls(
+            @PathVariable String branchid,
+            @PathVariable String location,
+            @PathVariable String age,
+            @PathVariable String filter_by,
+            @PathVariable String filter,
+            @PathVariable String birdType) throws Exception {
+        return reportService.getbodywtreportdtls(branchid, location, age, filter_by, filter, birdType);
     }
 }

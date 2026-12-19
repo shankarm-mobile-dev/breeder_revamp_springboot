@@ -91,6 +91,8 @@ public class SUGMAIGPPSTRANS_HDRDto {
     @JsonAlias({"TRANS_REASON", "transferReason"})
     public String transReason;
 
+
+
     /**
      * Vehicle gate {@code GATE_IN_ID} (feed/medicine) or legacy single id.
      * For bird transfer with vehicle, use {@link #birdPlanTxnHeaderId} for {@code TRANS_PLAN_HDR}.

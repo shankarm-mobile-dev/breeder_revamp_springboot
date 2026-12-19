@@ -10,15 +10,16 @@ import java.util.Date;
 @Getter
 @Setter
 @Entity
-@Table(name = "SUG_MAI_GPPS_TRANS_DTL",schema = "SUG")
+@Table(name = "SUG_MAI_GPPS_TRANS_DTL", schema = "SUG")
 public class SugMaiGppsTransDtl {
 
     BigDecimal DEVICE_ID;
     long TXN_HEADER_ID;
+
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "id_seq_gpps_trans_dtl")
-    @SequenceGenerator(sequenceName = "SUG_MAI_GPPS_TRANS_DTL_S", allocationSize = 1, name = "id_seq_gpps_trans_dtl")
+    @Column(name = "TXN_LINE_ID")
     long TXN_LINE_ID;
+
     BigDecimal FROM_FARM_ID;
     BigDecimal TO_FARM_ID;
     BigDecimal FROM_INVENTORY_LOCATION_ID;

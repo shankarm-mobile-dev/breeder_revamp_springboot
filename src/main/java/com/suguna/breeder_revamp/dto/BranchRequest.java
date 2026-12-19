@@ -95,6 +95,8 @@ public class BranchRequest<T> {
         String birdCategory;
         @JsonProperty("itemId")
         Long itemId;
+        @JsonProperty("age")
+        Long age;
     }
 
     @Getter
@@ -113,6 +115,8 @@ public class BranchRequest<T> {
         String birdCategory;
         @JsonProperty("reasonId")
         String reasonId;
+        @JsonProperty("age")
+        Long age;
     }
 
     @Getter
@@ -131,6 +135,8 @@ public class BranchRequest<T> {
         String lineNo;
         @JsonProperty("sideNo")
         String sideNo;
+        @JsonProperty("age")
+        Long age;
     }
 
     @Getter
