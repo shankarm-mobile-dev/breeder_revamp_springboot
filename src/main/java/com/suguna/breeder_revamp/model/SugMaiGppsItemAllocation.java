@@ -33,4 +33,5 @@ public class SugMaiGppsItemAllocation {
     String SHED_NO ;
     String INTAKE_MODE ;
     String PREPARED_BY;
+    String ALLOCATE_STATUS;
 }

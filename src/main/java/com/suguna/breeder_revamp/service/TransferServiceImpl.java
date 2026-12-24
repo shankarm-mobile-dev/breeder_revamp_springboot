@@ -425,6 +425,50 @@ public class TransferServiceImpl implements TransferService{
                             }*/
                             saveTransDtlRecord(sugMaiGppsTransDtlModels);
 
+                            if (!isTransferIn(FarmDto.getTransfer_type()) && "BIRD".equalsIgnoreCase(String.valueOf(FarmDto1.getTxn_type()).trim())
+                                    && FarmDto1.getQty() != null && FarmDto1.getQty().doubleValue() > 0) {
+                                String fromLine = FarmDto1.getFromLine();
+                                String fromSide = FarmDto1.getFromSide();
+                                String shedNo = sugMaiGppsTransDtlModels.getFROM_INVENTORY_LOC_DESC();
+                                if (shedNo == null || shedNo.isBlank()) {
+                                    shedNo = FarmDto1.getFrom_inventory_loc_desc();
+                                }
+                                String flockId = sugMaiGppsTransDtlModels.getFLOCK_NO();
+                                long qty = FarmDto1.getQty().longValue();
+                                String sex = sugMaiGppsTransDtlModels.getBIRD_TYPE();
+
+                                if (fromLine != null && !fromLine.isBlank()
+                                        && fromSide != null && !fromSide.isBlank()
+                                        && shedNo != null && !shedNo.isBlank()
+                                        && flockId != null && !flockId.isBlank()) {
+                                    String fc = farmCode(String.valueOf(FarmDto.getFrom_farm_id()));
+                                    if (fc == null || fc.isBlank()) {
+                                        fc = FarmDto.getFrom_farm_name();
+                                    }
+                                    try {
+                                        housingLineStockService.reduceNormalBirds(
+                                                flockId,
+                                                fc,
+                                                shedNo,
+                                                fromLine,
+                                                fromSide,
+                                                sex,
+                                                qty,
+                                                "BIRD_TRANS_OUT",
+                                                sugmaigppstransHdrModels.getTXN_DATE() != null ? sugmaigppstransHdrModels.getTXN_DATE() : new Date(),
+                                                FarmDto.getEmpcode(),
+                                                txn_id,
+                                                sugmaigppstransHdrModels.getTRANS_REASON(),
+                                                "NORMAL",
+                                                null
+                                        );
+                                    } catch (Exception lineEx) {
+                                        System.err.println("Housing line stock reduction failed for saveTransOut: " + lineEx.getMessage());
+                                        lineEx.printStackTrace();
+                                    }
+                                }
+                            }
+
                         } else {
 
                         }
@@ -3982,6 +4026,49 @@ public class TransferServiceImpl implements TransferService{
                     sugMaiGppsTransDtlModels.setTO_SIDE_NAME(FarmDto1.getToSide());
 
                     saveTransDtlRecord(sugMaiGppsTransDtlModels);
+
+                    if (FarmDto1.getQty() != null && FarmDto1.getQty().doubleValue() > 0) {
+                        String fromLine = FarmDto1.getFromLine();
+                        String fromSide = FarmDto1.getFromSide();
+                        String shedNo = sugMaiGppsTransDtlModels.getFROM_INVENTORY_LOC_DESC();
+                        if (shedNo == null || shedNo.isBlank()) {
+                            shedNo = FarmDto1.getFrom_inventory_loc_desc();
+                        }
+                        String flockId = sugMaiGppsTransDtlModels.getFLOCK_NO();
+                        long qty = FarmDto1.getQty().longValue();
+                        String sex = sugMaiGppsTransDtlModels.getBIRD_TYPE();
+
+                        if (fromLine != null && !fromLine.isBlank()
+                                && fromSide != null && !fromSide.isBlank()
+                                && shedNo != null && !shedNo.isBlank()
+                                && flockId != null && !flockId.isBlank()) {
+                            String fc = farmCode(String.valueOf(FarmDto.getFrom_farm_id()));
+                            if (fc == null || fc.isBlank()) {
+                                fc = FarmDto.getFrom_farm_name();
+                            }
+                            try {
+                                housingLineStockService.reduceNormalBirds(
+                                        flockId,
+                                        fc,
+                                        shedNo,
+                                        fromLine,
+                                        fromSide,
+                                        sex,
+                                        qty,
+                                        "BIRD_TRANS_OUT",
+                                        sugmaigppstransHdrModels.getTXN_DATE() != null ? sugmaigppstransHdrModels.getTXN_DATE() : new Date(),
+                                        FarmDto.getEmpcode(),
+                                        txn_id,
+                                        sugmaigppstransHdrModels.getTRANS_REASON(),
+                                        "NORMAL",
+                                        null
+                                );
+                            } catch (Exception lineEx) {
+                                System.err.println("Housing line stock reduction failed for saveBirdTransOut: " + lineEx.getMessage());
+                                lineEx.printStackTrace();
+                            }
+                        }
+                    }
                 }
                 entityManager.flush();
 

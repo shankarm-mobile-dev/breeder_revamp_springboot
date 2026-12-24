@@ -34,13 +34,12 @@ public class SaleServiceImpl implements SaleServices {
     public ArrayList<SaleResultDto.customerdetails> CUSTOMERDETAILS(String branch_id) throws SQLException{
         SaleResultDto.customerdetails appinfo = new SaleResultDto.customerdetails();
         ArrayList<SaleResultDto.customerdetails> Result = new ArrayList<SaleResultDto.customerdetails>();
-        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getcustomerdetails");
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getcustomerdetails");
         storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
         storedProcedureQuery.setParameter(1, branch_id);
         ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(2);
         storedProcedureQuery.execute();
-
         while (resultSet.next()) {
             try {
                 appinfo = ResultSetMapper.mapResultSetToObject(resultSet,  SaleResultDto.customerdetails.class);
@@ -54,7 +53,7 @@ public class SaleServiceImpl implements SaleServices {
     public ArrayList<SaleResultDto.vehicleno> VEHICLENOS(String regionid) throws SQLException{
         SaleResultDto.vehicleno appinfo = new SaleResultDto.vehicleno();
         ArrayList<SaleResultDto.vehicleno> Result = new ArrayList<SaleResultDto.vehicleno>();
-        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getvehicleno");
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getvehicleno");
         storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
         storedProcedureQuery.setParameter(1, regionid);
@@ -74,7 +73,7 @@ public class SaleServiceImpl implements SaleServices {
     public ArrayList<SaleResultDto.orderdetails>ORDERDETAILS(String branch_ID,String timestring) throws SQLException{
         SaleResultDto.orderdetails appinfo = new SaleResultDto.orderdetails();
         ArrayList<SaleResultDto.orderdetails> Result = new ArrayList<SaleResultDto.orderdetails>();
-        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getorderdetails");
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getorderdetails");
         storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(2,String.class,ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(3, ArrayList.class, ParameterMode.REF_CURSOR);
@@ -96,7 +95,7 @@ public class SaleServiceImpl implements SaleServices {
     public ArrayList<SaleResultDto.onhandculleggstock> ONHANDCULLEGGSTOCKS(String branch_ID)throws SQLException{
         SaleResultDto.onhandculleggstock appinfo = new SaleResultDto.onhandculleggstock();
         ArrayList<SaleResultDto.onhandculleggstock> Result = new ArrayList<SaleResultDto.onhandculleggstock>();
-        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getonhandculleggstock");
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getonhandculleggstock");
         storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
         storedProcedureQuery.setParameter(1, branch_ID);
@@ -116,7 +115,7 @@ public class SaleServiceImpl implements SaleServices {
     public ArrayList<SaleResultDto.despatchtime>DESPATCHTIMES(String regionid )throws SQLException{
         SaleResultDto.despatchtime appinfo = new SaleResultDto.despatchtime();
         ArrayList<SaleResultDto.despatchtime> Result = new ArrayList<SaleResultDto.despatchtime>();
-        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gppsmob_pkg.getdespatchtime");
+        StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getdespatchtime");
         storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
         storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
         storedProcedureQuery.setParameter(1, regionid);

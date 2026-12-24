@@ -367,72 +367,48 @@ public class FarmServiceImpl implements FarmService {
     public ArrayList<BranchUser.ObservationCategory> getObservationCategory(BranchRequest branchRequest) {
         ArrayList<BranchUser.ObservationCategory> shedDetailsArrayList = new ArrayList<BranchUser.ObservationCategory>();
         try {
-            StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.getobservationslist");
+            StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.getobservation_details_all");
+            storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(2, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(3, String.class, ParameterMode.IN);
+            storedProcedureQuery.registerStoredProcedureParameter(4, ArrayList.class, ParameterMode.REF_CURSOR);
 
-            storedProcedureQuery.registerStoredProcedureParameter(1, ArrayList.class, ParameterMode.REF_CURSOR);
+            storedProcedureQuery.setParameter(1, branchRequest.getEntryDate());
+            storedProcedureQuery.setParameter(2, branchRequest.getBatchID());
+            storedProcedureQuery.setParameter(3, branchRequest.getShedNo());
 
             storedProcedureQuery.execute();
-            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(1);
+            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(4);
+
+            Map<String, BranchUser.ObservationCategory> categoryMap = new LinkedHashMap<>();
 
             while (resultSet.next()) {
-                BranchUser.ObservationCategory shedDetails = ResultSetMapper.mapResultSetToObject(resultSet, BranchUser.ObservationCategory.class);
-                shedDetails.setQuestion(getObservationCategoryDetails(shedDetails.getCategoryId(),branchRequest));
-                shedDetailsArrayList.add(shedDetails);
-            }
-            applySavedObservationFlags(shedDetailsArrayList, branchRequest);
-        } catch (Exception e) {
+                String categoryName = resultSet.getString("CATEGORY");
+                String categoryId = resultSet.getString("CATEGORY_ID");
+                String obsDescription = resultSet.getString("OBSERVATION_DESCRIPTION");
+                String obsId = resultSet.getString("OBSERVATION_ID");
+                String obsFlag = resultSet.getString("OBSERVATION_FLAG");
 
+                BranchUser.ObservationCategory category = categoryMap.computeIfAbsent(categoryId, k -> {
+                    BranchUser.ObservationCategory cat = new BranchUser.ObservationCategory();
+                    cat.setCategory(categoryName);
+                    cat.setCategoryId(categoryId);
+                    cat.setQuestion(new ArrayList<>());
+                    return cat;
+                });
+
+                BranchUser.ObservationCategoryDetails detail = new BranchUser.ObservationCategoryDetails();
+                detail.setCategory(obsDescription);
+                detail.setCategoryId(obsId);
+                detail.setCategoryFlag(obsFlag != null ? obsFlag : "-");
+
+                category.getQuestion().add(detail);
+            }
+            shedDetailsArrayList.addAll(categoryMap.values());
+        } catch (Exception e) {
+            e.printStackTrace();
         }
         return shedDetailsArrayList;
-    }
-
-    private void applySavedObservationFlags(ArrayList<BranchUser.ObservationCategory> categories, BranchRequest branchRequest) {
-        Map<String, String> savedFlags = loadSavedObservationFlags(branchRequest);
-        if (savedFlags.isEmpty()) {
-            return;
-        }
-        for (BranchUser.ObservationCategory category : categories) {
-            if (category.getQuestion() == null) {
-                continue;
-            }
-            for (BranchUser.ObservationCategoryDetails question : category.getQuestion()) {
-                String observationId = question.getCategoryId();
-                if (observationId == null) {
-                    continue;
-                }
-                String flag = savedFlags.get(observationId);
-                if (flag != null && !flag.isEmpty()) {
-                    question.setCategoryFlag(flag);
-                }
-            }
-        }
-    }
-
-    private Map<String, String> loadSavedObservationFlags(BranchRequest branchRequest) {
-        Map<String, String> flags = new HashMap<>();
-        Long transId = findObservationHeaderTransId(branchRequest);
-        if (transId == null) {
-            return flags;
-        }
-        try {
-            @SuppressWarnings("unchecked")
-            List<Object[]> rows = entityManager.createNativeQuery(
-                            "select a.OBSERVATION_ID, a.OBSERVATION_FLAG " +
-                                    "from SUG_GPPS_OBSERVATION_DETAILS a where a.TRANS_ID = :transId")
-                    .setParameter("transId", transId)
-                    .getResultList();
-            for (Object[] row : rows) {
-                if (row[0] == null) {
-                    continue;
-                }
-                String observationId = String.valueOf(row[0]);
-                String flag = row[1] == null ? "-" : String.valueOf(row[1]);
-                flags.put(observationId, flag);
-            }
-        } catch (Exception e) {
-            return flags;
-        }
-        return flags;
     }
 
     private Long findObservationHeaderTransId(BranchRequest branchRequest) {
@@ -1905,7 +1881,7 @@ public class FarmServiceImpl implements FarmService {
         SugGppsObservationBatchDTO gppsObservationBatchDTO = batchDTOS.get(0);
         sugMaiGppsItemAllocationRepositories.updatefeedallocationentry(branchRequest.getFlockID());
 
-        if (!data.getFemale().isEmpty()) {
+        if (data.getFemale() != null && !data.getFemale().isEmpty()) {
             for (BranchRequest.SugFeedAllocationDetails.FeedAllocationDetails sugFeedDetails : data.getFemale()) {
                 SugMaiGppsItemAllocation sugMaiGppsItemAllocation = new SugMaiGppsItemAllocation();
                 sugMaiGppsItemAllocation.setAGE(Long.valueOf(branchRequest.getAge()));
@@ -1921,11 +1897,12 @@ public class FarmServiceImpl implements FarmService {
                 sugMaiGppsItemAllocation.setDATE_FROM(convertToDate(branchRequest.getStartDate()));
                 sugMaiGppsItemAllocation.setDATE_TO(convertToDate(branchRequest.getEndDate()));
                 sugMaiGppsItemAllocation.setBRANCH_ID(Long.valueOf(branchRequest.getBranchID()));
+                sugMaiGppsItemAllocation.setALLOCATE_STATUS("N");
                 sugMaiGppsItemAllocationRepositories.save(sugMaiGppsItemAllocation);
             }
 
         }
-        if (!data.getMale().isEmpty()) {
+        if (data.getMale() != null && !data.getMale().isEmpty()) {
             for (BranchRequest.SugFeedAllocationDetails.FeedAllocationDetails sugFeedDetails : data.getMale()) {
                 SugMaiGppsItemAllocation sugMaiGppsItemAllocation = new SugMaiGppsItemAllocation();
                 sugMaiGppsItemAllocation.setAGE(Long.valueOf(branchRequest.getAge()));
@@ -1941,6 +1918,7 @@ public class FarmServiceImpl implements FarmService {
                 sugMaiGppsItemAllocation.setDATE_FROM(convertToDate(branchRequest.getStartDate()));
                 sugMaiGppsItemAllocation.setDATE_TO(convertToDate(branchRequest.getEndDate()));
                 sugMaiGppsItemAllocation.setBRANCH_ID(Long.valueOf(branchRequest.getBranchID()));
+                sugMaiGppsItemAllocation.setALLOCATE_STATUS("N");
                 sugMaiGppsItemAllocationRepositories.save(sugMaiGppsItemAllocation);
             }
 
@@ -5761,7 +5739,6 @@ public class FarmServiceImpl implements FarmService {
         ArrayList<BranchUser.ShedDetailsReport> shedDetailsArrayList = new ArrayList<BranchUser.ShedDetailsReport>();
         try {
             StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("SUG_MAI_GPPS_MOB_PKG.getsheddetails_rpt");
-
             storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
             storedProcedureQuery.registerStoredProcedureParameter(2, ArrayList.class, ParameterMode.REF_CURSOR);
             storedProcedureQuery.setParameter(1, branchID);

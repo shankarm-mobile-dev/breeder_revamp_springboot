@@ -22,18 +22,33 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.sql.DataSource;
 import java.io.IOException;
+import java.sql.CallableStatement;
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Service
 public class ShedReadyServiceImpl  implements ShedReadyService {
+    private final Map<String, ArrayList<ShedReadyDto.itemmaster>> medicineCache = new ConcurrentHashMap<>();
+    private final ExecutorService executorService = Executors.newFixedThreadPool(10);
+
+    @Autowired
+    DataSource dataSource;
     @Autowired
     FeedMstRepositories feedMstRepositories;
     @Autowired
@@ -71,6 +86,35 @@ public class ShedReadyServiceImpl  implements ShedReadyService {
             }
         }
 
+        // Optimization: Fetch all shed ready lines at once to avoid N+1 DB queries inside the loop
+        Map<Long, ShedReadyLines> linesMap = new HashMap<>();
+        if (shedReadyHeaders != null) {
+            List<ShedReadyLines> linesList = shedReadyLineRepositories.findByTransId(shedReadyHeaders.getTransId());
+            if (linesList != null) {
+                for (ShedReadyLines line : linesList) {
+                    if (line.getActivityId() != null) {
+                        linesMap.put(line.getActivityId(), line);
+                    }
+                }
+            }
+        }
+
+        // Pre-fetch all medicine details in parallel for missing cache keys (drastically speeds up initial call)
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        for (FeedbackMaster feedbackMaster : feedbackMasterList) {
+            String qId = String.valueOf(feedbackMaster.getQuestionId());
+            String key = farmCode + "_" + qId;
+            if (!medicineCache.containsKey(key)) {
+                futures.add(CompletableFuture.runAsync(() -> {
+                    getshedready_question_medicine(farmCode, qId);
+                }, executorService));
+            }
+        }
+
+        if (!futures.isEmpty()) {
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+        }
+
         for (FeedbackMaster feedbackMaster : feedbackMasterList) {
             boolean isSubmitted = false;
             Date submittedDate = null;
@@ -79,7 +123,7 @@ public class ShedReadyServiceImpl  implements ShedReadyService {
             String value = "";
             String uom = "";
             if (shedReadyHeaders != null) {
-                ShedReadyLines shedReadyLines = shedReadyLineRepositories.findByTransIdAndActivityId(shedReadyHeaders.getTransId(), feedbackMaster.getQuestionId());
+                ShedReadyLines shedReadyLines = linesMap.get((long) feedbackMaster.getQuestionId());
                 if (shedReadyLines != null) {
                     isSubmitted = true;
                     submittedDate = shedReadyLines.getCreationDate();
@@ -344,31 +388,33 @@ public class ShedReadyServiceImpl  implements ShedReadyService {
         return Response.buildSingleResponseList("Success", HttpStatus.OK, "Found", dtoList);
     }
 
-    public ArrayList<ShedReadyDto.itemmaster> getshedready_question_medicine(String branchId,String questionId) {
+    public ArrayList<ShedReadyDto.itemmaster> getshedready_question_medicine(String branchId, String questionId) {
+        String cacheKey = branchId + "_" + questionId;
+        if (medicineCache.containsKey(cacheKey)) {
+            return medicineCache.get(cacheKey);
+        }
 
-            ShedReadyDto.itemmaster appinfo = new ShedReadyDto.itemmaster();
-            ArrayList<ShedReadyDto.itemmaster> Result = new ArrayList<ShedReadyDto.itemmaster>();
-        try {
-            StoredProcedureQuery storedProcedureQuery = entityManager.createStoredProcedureQuery("sug_mai_gpps_mob_pkg.getshedready_question_medicine");
-            storedProcedureQuery.registerStoredProcedureParameter(1, String.class, ParameterMode.IN);
-            storedProcedureQuery.registerStoredProcedureParameter(2, String.class, ParameterMode.IN);
-            storedProcedureQuery.registerStoredProcedureParameter(3, ArrayList.class, ParameterMode.REF_CURSOR);
-            storedProcedureQuery.setParameter(1, branchId);
-            storedProcedureQuery.setParameter(2, questionId);
-            ResultSet resultSet = (ResultSet) storedProcedureQuery.getOutputParameterValue(3);
-            storedProcedureQuery.execute();
-            System.out.println(branchId);
-            while (resultSet.next()) {
-                MasterResultDto.itemmaster pojo = null;
-                try {
-                    appinfo = ResultSetMapper.mapResultSetToObject(resultSet, ShedReadyDto.itemmaster.class);
-                } catch (SQLException e) {
-                    throw new RuntimeException(e);
+        ArrayList<ShedReadyDto.itemmaster> Result = new ArrayList<>();
+        String sql = "{call sug_mai_gpps_mob_pkg.getshedready_question_medicine(?, ?, ?)}";
+
+        try (Connection conn = dataSource.getConnection();
+             CallableStatement stmt = conn.prepareCall(sql)) {
+            stmt.setString(1, branchId);
+            stmt.setString(2, questionId);
+            stmt.registerOutParameter(3, Types.REF_CURSOR);
+            stmt.execute();
+
+            try (ResultSet resultSet = (ResultSet) stmt.getObject(3)) {
+                while (resultSet != null && resultSet.next()) {
+                    ShedReadyDto.itemmaster appinfo = ResultSetMapper.mapResultSetToObject(resultSet, ShedReadyDto.itemmaster.class);
+                    if (appinfo != null) {
+                        Result.add(appinfo);
+                    }
                 }
-                Result.add(appinfo);
             }
+            medicineCache.put(cacheKey, Result);
         } catch (Exception e) {
-
+            e.printStackTrace();
         }
 
         return Result;
